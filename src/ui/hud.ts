@@ -18,21 +18,75 @@ function formatTime(sec: number): string {
   return `${m}:${rem.toString().padStart(2, '0')}`;
 }
 
+function detectMobileDevice(): boolean {
+  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const compactScreen = Math.min(window.screen.width, window.screen.height) <= 900;
+  return mobileUA || (coarsePointer && hasTouch && compactScreen);
+}
+
+async function enterFullscreenLandscape(): Promise<void> {
+  const docEl = document.documentElement as HTMLElement & {
+    webkitRequestFullscreen?: () => Promise<void> | void;
+  };
+  try {
+    if (!document.fullscreenElement) {
+      if (docEl.requestFullscreen) {
+        await docEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+      } else if (docEl.webkitRequestFullscreen) {
+        await docEl.webkitRequestFullscreen();
+      }
+    }
+  } catch {
+    // Some mobile browsers (e.g. iOS Safari) restrict requestFullscreen; continue gracefully
+  }
+
+  try {
+    const orientation = screen.orientation as ScreenOrientation & {
+      lock?: (orientation: string) => Promise<void>;
+    };
+    if (orientation?.lock) {
+      await orientation.lock('landscape');
+    }
+  } catch {
+    // Orientation lock is unsupported or rejected (handled by rotate prompt fallback)
+  }
+}
+
+async function toggleFullscreenMode(): Promise<void> {
+  if (document.fullscreenElement) {
+    try {
+      await document.exitFullscreen();
+    } catch {
+      // ignore
+    }
+  } else {
+    await enterFullscreenLandscape();
+  }
+}
+
 export function createHud(
   choreographer: ShowChoreographer,
   player: FirstPersonController,
   sound: SoundEngine,
   callbacks: HudCallbacks
 ): HudController {
+  const isMobile = detectMobileDevice();
+  if (isMobile) {
+    document.body.classList.add('is-mobile');
+  }
+
   const hudRoot = document.createElement('div');
   hudRoot.className = 'hud-root';
 
   const reticle = document.createElement('div');
   reticle.className = 'pointer-reticle';
 
-  const restoreHint = document.createElement('div');
+  const restoreHint = document.createElement('button');
   restoreHint.className = 'hud-restore-hint';
-  restoreHint.textContent = 'Press H to show controls';
+  restoreHint.type = 'button';
+  restoreHint.textContent = isMobile ? 'Show Controls' : 'Press H to show controls';
 
   // Build Vantage Point buttons
   const vantageButtonsHtml = VANTAGE_POINTS.map(
@@ -54,6 +108,12 @@ export function createHud(
     })
     .join('');
 
+  const legendHtml = isMobile
+    ? `Left Thumb: Walk &amp; Jog<br />Right Thumb: Drag to Look Skyward<br />Tap Vantage Points to Fast-Travel`
+    : `<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk &nbsp;•&nbsp; <kbd>Shift</kbd> Sprint<br />
+       <kbd>Drag</kbd> or <kbd>Dbl-Click</kbd> Look Skyward<br />
+       <kbd>1</kbd>–<kbd>6</kbd> Vantage &nbsp;•&nbsp; <kbd>Space</kbd> Pause &nbsp;•&nbsp; <kbd>F</kbd> Finale &nbsp;•&nbsp; <kbd>H</kbd> Hide UI`;
+
   hudRoot.innerHTML = `
     <div class="hud-header hud-glass">
       <div class="hud-eyebrow">Happy New Year 2027</div>
@@ -69,11 +129,17 @@ export function createHud(
     <div class="hud-controls-wrap">
       <div class="hud-top-actions">
         <button class="pill-btn hud-glass active" id="btn-sound" title="Toggle 3D Spatial Audio">🔊 Sound On</button>
-        <button class="pill-btn hud-glass" id="btn-lock" title="Lock mouse for FPS sky-look (Esc to release)">🎯 Lock Mouse</button>
-        <button class="pill-btn hud-glass" id="btn-panel-toggle" title="Toggle Vantage & Settings Panel">☰ Controls</button>
+        ${
+          isMobile
+            ? `<button class="pill-btn hud-glass" id="btn-fullscreen" title="Fullscreen Landscape">⛶ Fullscreen</button>`
+            : `<button class="pill-btn hud-glass" id="btn-lock" title="Lock mouse for FPS sky-look (Esc to release)">🎯 Lock Mouse</button>`
+        }
+        <button class="pill-btn hud-glass" id="btn-panel-toggle" title="Toggle Vantage & Settings Panel">${
+          isMobile ? '☰ Controls' : '✕ Controls'
+        }</button>
       </div>
 
-      <div class="hud-panel hud-glass" id="hud-panel">
+      <div class="hud-panel hud-glass ${isMobile ? 'collapsed' : ''}" id="hud-panel">
         <div>
           <div class="panel-section-title">Walkable Vantage Points</div>
           <div class="vantage-grid">${vantageButtonsHtml}</div>
@@ -95,13 +161,28 @@ export function createHud(
           <input type="range" id="slider-bloom" min="0.1" max="1.8" step="0.04" value="0.88" />
         </div>
 
-        <div class="controls-legend">
-          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk &nbsp;•&nbsp; <kbd>Shift</kbd> Sprint<br />
-          <kbd>Drag</kbd> or <kbd>Dbl-Click</kbd> Look Skyward<br />
-          <kbd>1</kbd>–<kbd>6</kbd> Vantage &nbsp;•&nbsp; <kbd>Space</kbd> Pause &nbsp;•&nbsp; <kbd>F</kbd> Finale &nbsp;•&nbsp; <kbd>H</kbd> Hide UI
-        </div>
+        ${
+          isMobile
+            ? `<button class="vantage-btn hide-ui-mobile-btn" id="btn-hide-ui">👁 Hide Controls for Pure View</button>`
+            : ''
+        }
+
+        <div class="controls-legend">${legendHtml}</div>
       </div>
     </div>
+
+    ${
+      isMobile
+        ? `
+      <div class="touch-joystick" id="touch-joystick" aria-label="Walk joystick">
+        <div class="joystick-ring">
+          <div class="joystick-knob" id="joystick-knob"></div>
+        </div>
+        <div class="joystick-label">WALK</div>
+      </div>
+      `
+        : ''
+    }
 
     <div class="hud-timeline hud-glass">
       <div class="timeline-top">
@@ -130,6 +211,79 @@ export function createHud(
   document.body.appendChild(reticle);
   document.body.appendChild(restoreHint);
 
+  // Mobile Start Fullscreen Landscape Overlay & Portrait Rotate Prompt
+  let mobileStarted = !isMobile;
+  let dismissedPortraitOverlay = false;
+  let startOverlay: HTMLElement | null = null;
+  let rotateOverlay: HTMLElement | null = null;
+
+  if (isMobile) {
+    startOverlay = document.createElement('div');
+    startOverlay.className = 'mobile-overlay mobile-start-overlay';
+    startOverlay.innerHTML = `
+      <div class="mobile-card hud-glass">
+        <div class="mobile-card-eyebrow">Happy New Year 2027</div>
+        <h1 class="mobile-card-title">3D Alpine Fireworks Show</h1>
+        <p class="mobile-card-desc">
+          Walk around the moonlit lake &amp; mountains while watching a 4-act choreographed show with 3D spatial sound.
+        </p>
+        <button class="mobile-start-btn" id="btn-mobile-start">✨ Tap to Start Fullscreen</button>
+        <div class="mobile-card-note">Enters fullscreen landscape mode • Left thumb walks • Drag to look</div>
+      </div>
+    `;
+    document.body.appendChild(startOverlay);
+
+    rotateOverlay = document.createElement('div');
+    rotateOverlay.className = 'mobile-overlay mobile-rotate-overlay hidden';
+    rotateOverlay.innerHTML = `
+      <div class="mobile-card hud-glass">
+        <div class="rotate-icon">📱</div>
+        <h2 class="mobile-card-title">Rotate to Landscape</h2>
+        <p class="mobile-card-desc">
+          Turn your phone sideways for the full panoramic mountain &amp; fireworks view.
+        </p>
+        <div class="mobile-rotate-actions">
+          <button class="mobile-start-btn" id="btn-rotate-fullscreen">⛶ Try Fullscreen Landscape</button>
+          <button class="mobile-ghost-btn" id="btn-continue-portrait">Continue in portrait</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(rotateOverlay);
+
+    const updateOrientationPrompt = () => {
+      if (!rotateOverlay || !mobileStarted) return;
+      const isPortrait = window.innerHeight > window.innerWidth * 1.05;
+      rotateOverlay.classList.toggle('hidden', !isPortrait || dismissedPortraitOverlay);
+    };
+
+    const btnMobileStart = startOverlay.querySelector('#btn-mobile-start') as HTMLButtonElement;
+    btnMobileStart.addEventListener('click', async () => {
+      sound.unlock();
+      await enterFullscreenLandscape();
+      mobileStarted = true;
+      choreographer.restart();
+      startOverlay?.classList.add('fade-out');
+      window.setTimeout(() => startOverlay?.remove(), 420);
+      updateOrientationPrompt();
+    });
+
+    const btnRotateFs = rotateOverlay.querySelector('#btn-rotate-fullscreen') as HTMLButtonElement;
+    btnRotateFs.addEventListener('click', async () => {
+      sound.unlock();
+      await enterFullscreenLandscape();
+      updateOrientationPrompt();
+    });
+
+    const btnContinuePortrait = rotateOverlay.querySelector('#btn-continue-portrait') as HTMLButtonElement;
+    btnContinuePortrait.addEventListener('click', () => {
+      dismissedPortraitOverlay = true;
+      rotateOverlay?.classList.add('hidden');
+    });
+
+    window.addEventListener('resize', updateOrientationPrompt);
+    window.addEventListener('orientationchange', updateOrientationPrompt);
+  }
+
   // Element lookups
   const actTitleEl = hudRoot.querySelector('#hud-act-title') as HTMLElement;
   const actSubtitleEl = hudRoot.querySelector('#hud-act-subtitle') as HTMLElement;
@@ -137,7 +291,9 @@ export function createHud(
   const welcomeToast = hudRoot.querySelector('#welcome-toast') as HTMLElement;
 
   const btnSound = hudRoot.querySelector('#btn-sound') as HTMLButtonElement;
-  const btnLock = hudRoot.querySelector('#btn-lock') as HTMLButtonElement;
+  const btnLock = hudRoot.querySelector('#btn-lock') as HTMLButtonElement | null;
+  const btnFullscreen = hudRoot.querySelector('#btn-fullscreen') as HTMLButtonElement | null;
+  const btnHideUiMobile = hudRoot.querySelector('#btn-hide-ui') as HTMLButtonElement | null;
   const btnPanelToggle = hudRoot.querySelector('#btn-panel-toggle') as HTMLButtonElement;
   const panelEl = hudRoot.querySelector('#hud-panel') as HTMLElement;
 
@@ -155,10 +311,10 @@ export function createHud(
   const scrubberFill = hudRoot.querySelector('#scrubber-fill') as HTMLElement;
   const scrubberThumb = hudRoot.querySelector('#scrubber-thumb') as HTMLElement;
 
-  const vantageButtons = Array.from(hudRoot.querySelectorAll<HTMLButtonElement>('.vantage-btn'));
+  const vantageButtons = Array.from(hudRoot.querySelectorAll<HTMLButtonElement>('.vantage-btn[data-vantage-id]'));
   const actPills = Array.from(hudRoot.querySelectorAll<HTMLButtonElement>('.act-pill'));
 
-  // Fade out welcome toast after 8 seconds
+  // Fade out desktop welcome toast after 8 seconds
   window.setTimeout(() => {
     welcomeToast.classList.add('fade-out');
   }, 8000);
@@ -170,12 +326,97 @@ export function createHud(
     restoreHint.classList.toggle('visible', hidden);
   };
 
-  // Pointer lock state UI sync
-  player.setOnPointerLockChange((locked) => {
-    reticle.classList.toggle('visible', locked);
-    btnLock.classList.toggle('active', locked);
-    btnLock.textContent = locked ? '🔓 Mouse Locked (Esc)' : '🎯 Lock Mouse';
+  restoreHint.addEventListener('click', () => {
+    if (hudHidden) setHudHidden(false);
   });
+
+  // Pointer lock state UI sync (desktop)
+  if (btnLock) {
+    player.setOnPointerLockChange((locked) => {
+      reticle.classList.toggle('visible', locked);
+      btnLock.classList.toggle('active', locked);
+      btnLock.textContent = locked ? '🔓 Mouse Locked (Esc)' : '🎯 Lock Mouse';
+    });
+
+    btnLock.addEventListener('click', () => {
+      sound.unlock();
+      player.togglePointerLock();
+    });
+  }
+
+  // Mobile fullscreen button sync
+  if (btnFullscreen) {
+    const syncFsBtn = () => {
+      const inFs = Boolean(document.fullscreenElement);
+      btnFullscreen.classList.toggle('active', inFs);
+      btnFullscreen.textContent = inFs ? '⛶ Exit FS' : '⛶ Fullscreen';
+    };
+    document.addEventListener('fullscreenchange', syncFsBtn);
+    btnFullscreen.addEventListener('click', () => {
+      sound.unlock();
+      void toggleFullscreenMode();
+    });
+  }
+
+  if (btnHideUiMobile) {
+    btnHideUiMobile.addEventListener('click', () => {
+      setHudHidden(true);
+    });
+  }
+
+  // Virtual touch joystick for mobile walking
+  const joystickEl = hudRoot.querySelector('#touch-joystick') as HTMLElement | null;
+  const joystickKnob = hudRoot.querySelector('#joystick-knob') as HTMLElement | null;
+  if (joystickEl && joystickKnob) {
+    let joyPointerId: number | null = null;
+    const maxRadius = 38;
+
+    const updateStick = (clientX: number, clientY: number) => {
+      const rect = joystickEl.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxRadius) {
+        dx = (dx / dist) * maxRadius;
+        dy = (dy / dist) * maxRadius;
+      }
+      joystickKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      // Screen up (dy < 0) is forward (+1)
+      player.setTouchMoveInput(dx / maxRadius, -dy / maxRadius);
+    };
+
+    const resetStick = () => {
+      joyPointerId = null;
+      joystickEl.classList.remove('active');
+      joystickKnob.style.transform = 'translate(0px, 0px)';
+      player.setTouchMoveInput(0, 0);
+    };
+
+    joystickEl.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      sound.unlock();
+      joyPointerId = e.pointerId;
+      joystickEl.classList.add('active');
+      joystickEl.setPointerCapture?.(e.pointerId);
+      updateStick(e.clientX, e.clientY);
+    });
+
+    joystickEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== joyPointerId) return;
+      e.stopPropagation();
+      updateStick(e.clientX, e.clientY);
+    });
+
+    const endJoy = (e: PointerEvent) => {
+      if (e.pointerId !== joyPointerId) return;
+      e.stopPropagation();
+      resetStick();
+    };
+    joystickEl.addEventListener('pointerup', endJoy);
+    joystickEl.addEventListener('pointercancel', endJoy);
+  }
 
   // Top action listeners
   btnSound.addEventListener('click', () => {
@@ -183,11 +424,6 @@ export function createHud(
     sound.setEnabled(next);
     btnSound.classList.toggle('active', next);
     btnSound.textContent = next ? '🔊 Sound On' : '🔇 Muted';
-  });
-
-  btnLock.addEventListener('click', () => {
-    sound.unlock();
-    player.togglePointerLock();
   });
 
   btnPanelToggle.addEventListener('click', () => {
@@ -201,7 +437,14 @@ export function createHud(
       sound.unlock();
       const id = btn.dataset.vantageId;
       const vantage = VANTAGE_POINTS.find((v) => v.id === id);
-      if (vantage) player.teleportToVantage(vantage);
+      if (vantage) {
+        player.teleportToVantage(vantage);
+        // Auto-collapse drawer on mobile after picking a vantage so the view stays clear
+        if (isMobile) {
+          panelEl.classList.add('collapsed');
+          btnPanelToggle.textContent = '☰ Controls';
+        }
+      }
     });
   });
 
@@ -259,6 +502,7 @@ export function createHud(
   };
 
   scrubberTrack.addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
     sound.unlock();
     scrubbing = true;
     seekFromPointer(e.clientX);

@@ -124,8 +124,8 @@ function bootstrap(): void {
     },
   });
 
-  // 8. Responsive Resize Handling
-  window.addEventListener('resize', () => {
+  // 8. Responsive Resize Handling (including mobile orientation & fullscreen transitions)
+  const handleResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
     const pr = Math.min(window.devicePixelRatio, 2);
@@ -139,6 +139,16 @@ function bootstrap(): void {
     bloomPass.setSize(w, h);
     fireworks.pool.onResize(h, pr);
     sky.onResize(pr);
+  };
+
+  window.addEventListener('resize', handleResize);
+  window.addEventListener('orientationchange', () => {
+    handleResize();
+    window.setTimeout(handleResize, 160);
+  });
+  document.addEventListener('fullscreenchange', () => {
+    handleResize();
+    window.setTimeout(handleResize, 120);
   });
 
   // 9. Animation Loop

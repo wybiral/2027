@@ -35,6 +35,9 @@ export class FirstPersonController {
   private onPier = true;
 
   private readonly keys = new Set<string>();
+  private touchStrafe = 0;
+  private touchForward = 0;
+  private activeLookPointerId: number | null = null;
   private isDragging = false;
   private lastPointerX = 0;
   private lastPointerY = 0;
@@ -56,6 +59,14 @@ export class FirstPersonController {
 
   public setOnPointerLockChange(cb: (locked: boolean) => void): void {
     this.onLockChangeCallback = cb;
+  }
+
+  /**
+   * Analog virtual joystick input for mobile touch walking (each axis in [-1, 1]).
+   */
+  public setTouchMoveInput(strafe: number, forward: number): void {
+    this.touchStrafe = Math.max(-1, Math.min(1, strafe));
+    this.touchForward = Math.max(-1, Math.min(1, forward));
   }
 
   public isPointerLocked(): boolean {
@@ -91,27 +102,35 @@ export class FirstPersonController {
   public update(dt: number): PlayerStateSnapshot {
     const safeDt = Math.min(dt, 0.08);
 
-    // Compute horizontal movement vector from WASD / Arrows
+    // Compute horizontal movement vector from WASD / Arrows + mobile virtual joystick
     this.moveDir.set(0, 0, 0);
-    const forwardInput =
+    const keyForward =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
       (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0);
-    const strafeInput =
+    const keyStrafe =
       (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
       (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0);
+
+    const forwardInput = keyForward !== 0 ? keyForward : this.touchForward;
+    const strafeInput = keyStrafe !== 0 ? keyStrafe : this.touchStrafe;
+    const analogMag = Math.min(1, Math.hypot(forwardInput, strafeInput));
 
     this.forward.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
 
-    if (forwardInput !== 0 || strafeInput !== 0) {
+    if (analogMag > 0.04) {
       this.moveDir
         .addScaledVector(this.forward, forwardInput)
         .addScaledVector(this.right, strafeInput)
         .normalize();
     }
 
-    const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const targetSpeed = this.moveDir.lengthSq() > 0 ? (sprinting ? this.sprintSpeed : this.walkSpeed) : 0;
+    const keySprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    // Pushing the mobile joystick to the outer rim smoothly boosts into a brisk jog/sprint
+    const joystickSprint = keyForward === 0 && keyStrafe === 0 && analogMag > 0.88;
+    const sprinting = keySprinting || joystickSprint;
+    const baseSpeed = sprinting ? this.sprintSpeed : this.walkSpeed;
+    const targetSpeed = analogMag > 0.04 ? baseSpeed * (keyForward !== 0 || keyStrafe !== 0 ? 1 : analogMag) : 0;
 
     // Smooth acceleration & friction
     const damping = 1 - Math.exp(-11.0 * safeDt);
@@ -212,13 +231,19 @@ export class FirstPersonController {
 
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.touchStrafe = 0;
+      this.touchForward = 0;
+      this.activeLookPointerId = null;
       this.isDragging = false;
       this.domElement.classList.remove('dragging');
     });
 
-    // Click-and-drag look (works seamlessly without pointer lock)
+    // Multi-touch safe drag-to-look (tracks pointerId so left-thumb joystick + right-thumb look work simultaneously)
     this.domElement.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || this.pointerLocked) return;
+      if (this.pointerLocked) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (this.activeLookPointerId !== null) return;
+      this.activeLookPointerId = e.pointerId;
       this.isDragging = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
@@ -232,21 +257,26 @@ export class FirstPersonController {
         this.pitch = clampPitch(this.pitch - e.movementY * sensitivity);
         return;
       }
-      if (!this.isDragging) return;
+      if (!this.isDragging || e.pointerId !== this.activeLookPointerId) return;
       const dx = e.clientX - this.lastPointerX;
       const dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
 
-      const dragSensitivity = 0.0034;
+      const dragSensitivity = e.pointerType === 'touch' ? 0.0046 : 0.0034;
       this.yaw -= dx * dragSensitivity;
       this.pitch = clampPitch(this.pitch - dy * dragSensitivity);
     });
 
-    window.addEventListener('pointerup', () => {
+    const endLookDrag = (e: PointerEvent) => {
+      if (e.pointerId !== this.activeLookPointerId) return;
+      this.activeLookPointerId = null;
       this.isDragging = false;
       this.domElement.classList.remove('dragging');
-    });
+    };
+
+    window.addEventListener('pointerup', endLookDrag);
+    window.addEventListener('pointercancel', endLookDrag);
 
     // Double-click canvas to toggle pointer lock for immersive FPS strolling
     this.domElement.addEventListener('dblclick', () => {
