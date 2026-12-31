@@ -34,7 +34,13 @@ function bootstrap(): void {
     antialias: true,
     powerPreference: 'high-performance',
   });
-  const pixelRatio = Math.min(window.devicePixelRatio, 2);
+  const isTouchDevice =
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0 ||
+    (window.matchMedia?.('(pointer: coarse)').matches ?? false);
+  const maxPixelRatio = isTouchDevice ? 1.5 : 2;
+
+  const pixelRatio = Math.min(window.devicePixelRatio, maxPixelRatio);
   renderer.setPixelRatio(pixelRatio);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -128,7 +134,7 @@ function bootstrap(): void {
   const handleResize = () => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const pr = Math.min(window.devicePixelRatio, 2);
+    const pr = Math.min(window.devicePixelRatio, maxPixelRatio);
 
     camera.aspect = w / h;
     camera.updateProjectionMatrix();

@@ -19,11 +19,13 @@ function formatTime(sec: number): string {
 }
 
 function detectMobileDevice(): boolean {
-  const coarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const coarsePointer =
+    (window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+    (window.matchMedia?.('(any-pointer: coarse)').matches ?? false);
   const hasTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-  const mobileUA = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-  const compactScreen = Math.min(window.screen.width, window.screen.height) <= 900;
-  return mobileUA || (coarsePointer && hasTouch && compactScreen);
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(navigator.userAgent);
+  const narrowTouch = hasTouch && Math.min(window.innerWidth, window.innerHeight) <= 1024;
+  return mobileUA || (coarsePointer && hasTouch) || narrowTouch;
 }
 
 async function enterFullscreenLandscape(): Promise<void> {
