@@ -2,12 +2,11 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { SoundEngine } from './audio/soundEngine';
 import { ShowChoreographer } from './fireworks/choreography';
 import { FireworkManager } from './fireworks/fireworkManager';
 import { FirstPersonController } from './player/firstPersonController';
+import { NaturalBloomPass } from './post/NaturalBloomPass';
 import { createNightSky } from './scene/sky';
 import { createTerrain } from './scene/terrain';
 import { createWaterAndBarges } from './scene/water';
@@ -47,49 +46,17 @@ function bootstrap(): void {
   renderer.toneMappingExposure = 1.08;
   container.appendChild(renderer.domElement);
 
-  // 3. Post-Processing Bloom Pipeline
-  // Soft-cap extreme additive HDR spikes before UnrealBloomPass so coarse blur mips
-  // never form boxy square halos around dense detonation centers.
-  const softHdrClampPass = new ShaderPass({
-    uniforms: {
-      tDiffuse: { value: null },
-    },
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D tDiffuse;
-      varying vec2 vUv;
-      void main() {
-        vec4 tex = texture2D(tDiffuse, vUv);
-        float peak = max(tex.r, max(tex.g, tex.b));
-        float knee = 1.45;
-        float ceiling = 3.1;
-        if (peak > knee) {
-          float excess = peak - knee;
-          float span = ceiling - knee;
-          float mapped = knee + span * (excess / (excess + span));
-          tex.rgb *= mapped / peak;
-        }
-        gl_FragColor = tex;
-      }
-    `,
-  });
-
+  // 3. Post-Processing Pipeline: Natural Isotropic Dual-Filter Radial Bloom
+  // Replaces separable UnrealBloomPass to eliminate square/boxy halos on bright firework sparks
   const composer = new EffectComposer(renderer);
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
-  composer.addPass(softHdrClampPass);
 
-  const bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(window.innerWidth, window.innerHeight),
-    0.88, // lush strength for glittering firework sparks
-    0.72, // wide smooth radius for natural circular glow
-    0.32 // threshold
+  const bloomPass = new NaturalBloomPass(
+    new THREE.Vector2(window.innerWidth * pixelRatio, window.innerHeight * pixelRatio),
+    0.72, // natural optical bloom strength
+    1.25, // smooth radial tent upsample radius
+    0.26 // soft threshold
   );
   composer.addPass(bloomPass);
 
@@ -142,7 +109,7 @@ function bootstrap(): void {
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h);
     composer.setSize(w, h);
-    bloomPass.setSize(w, h);
+    bloomPass.setSize(w * pr, h * pr);
     fireworks.pool.onResize(h, pr);
     sky.onResize(pr);
   };

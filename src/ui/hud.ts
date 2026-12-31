@@ -158,9 +158,9 @@ export function createHud(
         <div class="slider-row">
           <div class="slider-header">
             <span>Firework Bloom</span>
-            <span id="val-bloom">0.88</span>
+            <span id="val-bloom">0.72</span>
           </div>
-          <input type="range" id="slider-bloom" min="0.1" max="1.8" step="0.04" value="0.88" />
+          <input type="range" id="slider-bloom" min="0.0" max="1.6" step="0.04" value="0.72" />
         </div>
 
         ${
