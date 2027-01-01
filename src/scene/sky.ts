@@ -136,20 +136,6 @@ const skyFragmentShader = /* glsl */ `
     float tightAureole = pow(moonDot, 180.0) * 0.055 + pow(moonDot, 1100.0) * 0.085;
     col += vec3(0.32, 0.42, 0.64) * wideScatter + vec3(0.48, 0.56, 0.72) * tightAureole;
 
-    // 5. Delicate high-altitude winter cirrus wisps drifting seamlessly across the whole sky & zenith
-    if (d.y > 0.02) {
-      // Smooth curved-earth ceiling projection (no distortion or bald spot when looking straight up!)
-      vec2 cloudUv = d.xz / (d.y + 0.32) * 1.05 + vec2(uTime * 0.002, uTime * 0.0006);
-      float cWarp = fbm(cloudUv * 0.85 + vec2(2.3, 5.1));
-      float cirrus = fbm(cloudUv * vec2(1.35, 2.35) + vec2(cWarp * 0.72, -cWarp * 0.45));
-      float cloudMask = smoothstep(0.55, 0.85, cirrus) * smoothstep(0.02, 0.20, d.y);
-      vec3 darkCloudTint = vec3(0.014, 0.022, 0.044);
-      vec3 moonlitCloudTint = vec3(0.095, 0.128, 0.19);
-      float moonIllum = pow(moonDot, 5.0) * 0.72 + pow(moonDot, 24.0) * 0.55;
-      vec3 cloudCol = mix(darkCloudTint, moonlitCloudTint, clamp(moonIllum, 0.0, 1.0));
-      col = mix(col, cloudCol, cloudMask * 0.28);
-    }
-
     gl_FragColor = vec4(col, 1.0);
   }
 `;
