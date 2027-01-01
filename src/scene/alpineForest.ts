@@ -23,45 +23,83 @@ interface TreePlacement {
 
 const GOLDEN_ANGLE = 2.399963229728653;
 
-/**
- * Generates a rich, lush 512x512 RGBA procedural conifer bough texture:
- *  - Thick, bushy overlapping dark evergreen needle mass (zero skeletal gaps!)
- *  - Softly feathered, ragged pine-needle tufts along the outer silhouette
- *  - Subtle powdery winter frost highlights near upper outer tips
- */
-function createConiferBoughTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+interface ConiferTextures {
+  albedoMap: THREE.CanvasTexture;
+  alphaMap: THREE.CanvasTexture;
+}
 
-  if (ctx) {
-    ctx.clearRect(0, 0, size, size);
+/**
+ * Generates paired color-padded RGB albedo + dedicated grayscale alphaMap textures:
+ *  - Albedo RGB is filled edge-to-edge with matching spruce needle tones (ZERO black
+ *    transparent background pixels!) so bilinear filtering & mipmapping NEVER produce
+ *    a dark ink-like outline around pine boughs.
+ *  - AlphaMap stores the crisp, feathered pine-needle silhouette coverage independently.
+ */
+function createConiferBoughTextures(): ConiferTextures {
+  const size = 512;
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const cCtx = colorCanvas.getContext('2d');
+
+  const alphaCanvas = document.createElement('canvas');
+  alphaCanvas.width = size;
+  alphaCanvas.height = size;
+  const aCtx = alphaCanvas.getContext('2d');
+
+  if (cCtx && aCtx) {
     const rng = createRng(2027994);
     const cx = size * 0.5;
     const baseY = size * 0.97;
     const tipY = size * 0.04;
 
-    // 1. Soft dense bushy silhouette body so overlapping boughs feel genuinely thick and coniferous
-    for (let i = 0; i < 42; i++) {
-      const frac = i / 41;
-      const py = baseY - (baseY - tipY - 26) * frac;
-      const halfSpread = (1 - Math.pow(frac, 0.85)) * 170 + 18;
-      const px = cx + (rng() - 0.5) * halfSpread * 1.15;
-      const rad = (24 + (1 - frac) * 36) * (0.75 + rng() * 0.5);
+    // 1. Pre-fill the entire albedo canvas with matching nocturnal spruce foliage color
+    //    (edge dilation / color padding — completely eliminates black mipmap fringes!)
+    const bgGrad = cCtx.createLinearGradient(0, baseY, 0, tipY);
+    bgGrad.addColorStop(0, '#12221b');
+    bgGrad.addColorStop(0.55, '#193025');
+    bgGrad.addColorStop(1, '#223d2f');
+    cCtx.fillStyle = bgGrad;
+    cCtx.fillRect(0, 0, size, size);
 
-      const g = Math.round(22 + rng() * 14 + frac * 6);
-      const r = Math.round(10 + rng() * 8);
-      const b = Math.round(18 + rng() * 10);
-      const grad = ctx.createRadialGradient(px, py, rad * 0.15, px, py, rad);
-      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.95)`);
-      grad.addColorStop(0.65, `rgba(${r}, ${g}, ${b}, 0.72)`);
+    // Subtle organic needle-tone mottling across the padded albedo background
+    for (let i = 0; i < 65; i++) {
+      const px = rng() * size;
+      const py = rng() * size;
+      const rad = 22 + rng() * 44;
+      const r = Math.round(18 + rng() * 14);
+      const g = Math.round(36 + rng() * 20);
+      const b = Math.round(28 + rng() * 16);
+      const grad = cCtx.createRadialGradient(px, py, 2, px, py, rad);
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.55)`);
       grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.0)`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(px, py, rad, 0, Math.PI * 2);
-      ctx.fill();
+      cCtx.fillStyle = grad;
+      cCtx.beginPath();
+      cCtx.arc(px, py, rad, 0, Math.PI * 2);
+      cCtx.fill();
+    }
+
+    // Alpha canvas starts pure black (0 = cut out); white draws solid needle coverage
+    aCtx.fillStyle = '#000000';
+    aCtx.fillRect(0, 0, size, size);
+
+    // 2. Soft bushy core coverage in the alpha mask so boughs have authentic evergreen fullness
+    for (let i = 0; i < 40; i++) {
+      const frac = i / 39;
+      const py = baseY - (baseY - tipY - 28) * frac;
+      const halfSpread = (1 - Math.pow(frac, 0.85)) * 162 + 16;
+      const px = cx + (rng() - 0.5) * halfSpread * 1.1;
+      const rad = (24 + (1 - frac) * 34) * (0.75 + rng() * 0.45);
+
+      const aGrad = aCtx.createRadialGradient(px, py, rad * 0.2, px, py, rad);
+      aGrad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
+      aGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.72)');
+      aGrad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+      aCtx.fillStyle = aGrad;
+      aCtx.beginPath();
+      aCtx.arc(px, py, rad, 0, Math.PI * 2);
+      aCtx.fill();
     }
 
     const drawBushyShoot = (
@@ -73,16 +111,29 @@ function createConiferBoughTexture(): THREE.CanvasTexture {
       lightScale: number,
       frostBias: number
     ) => {
-      // Dense evergreen shoot cushion
-      ctx.strokeStyle = `rgba(${Math.round(11 * lightScale)}, ${Math.round(25 * lightScale)}, ${Math.round(20 * lightScale)}, 0.96)`;
-      ctx.lineWidth = Math.max(11, len * 0.19);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(ox, oy);
-      ctx.lineTo(ox + Math.cos(angle) * len * 0.9, oy + Math.sin(angle) * len * 0.9);
-      ctx.stroke();
+      const ex = ox + Math.cos(angle) * len * 0.9;
+      const ey = oy + Math.sin(angle) * len * 0.9;
+      const cushionW = Math.max(11, len * 0.18);
 
-      // Hundreds of lush radiating spruce needles creating natural feathered edges
+      // Albedo evergreen shoot core
+      cCtx.strokeStyle = `rgb(${Math.round(18 * lightScale)}, ${Math.round(37 * lightScale)}, ${Math.round(29 * lightScale)})`;
+      cCtx.lineWidth = cushionW;
+      cCtx.lineCap = 'round';
+      cCtx.beginPath();
+      cCtx.moveTo(ox, oy);
+      cCtx.lineTo(ex, ey);
+      cCtx.stroke();
+
+      // Alpha shoot core
+      aCtx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+      aCtx.lineWidth = cushionW;
+      aCtx.lineCap = 'round';
+      aCtx.beginPath();
+      aCtx.moveTo(ox, oy);
+      aCtx.lineTo(ex, ey);
+      aCtx.stroke();
+
+      // Hundreds of individual needles painted into BOTH albedo and alpha maps in lockstep
       for (let i = 0; i < needleCount; i++) {
         const t = i / Math.max(1, needleCount - 1);
         const px = ox + Math.cos(angle) * len * t + (rng() - 0.5) * 4.5;
@@ -91,36 +142,52 @@ function createConiferBoughTexture(): THREE.CanvasTexture {
         const spread = (0.34 + rng() * 0.68) * side;
         const nLen = (18 + rng() * 28) * (1.0 - t * 0.32);
         const na = angle + spread;
+        const nx = px + Math.cos(na) * nLen;
+        const ny = py + Math.sin(na) * nLen;
 
         const isFrosted = rng() < frostBias * (0.35 + t * 0.65);
+        const lw = isFrosted ? 2.1 + rng() * 1.3 : 2.6 + rng() * 1.9;
+
         if (isFrosted) {
-          const f = 0.62 + rng() * 0.32;
-          ctx.strokeStyle = `rgba(${Math.round(108 * f)}, ${Math.round(126 * f)}, ${Math.round(146 * f)}, 0.72)`;
-          ctx.lineWidth = 2.0 + rng() * 1.4;
+          const f = 0.72 + rng() * 0.28;
+          cCtx.strokeStyle = `rgb(${Math.round(126 * f)}, ${Math.round(146 * f)}, ${Math.round(166 * f)})`;
         } else {
-          const shade = lightScale * (0.7 + rng() * 0.56);
-          const r = Math.round(12 * shade);
-          const g = Math.round(30 * shade);
-          const b = Math.round(24 * shade);
-          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.92 + rng() * 0.08})`;
-          ctx.lineWidth = 2.6 + rng() * 2.0;
+          const shade = lightScale * (0.76 + rng() * 0.5);
+          cCtx.strokeStyle = `rgb(${Math.round(19 * shade)}, ${Math.round(43 * shade)}, ${Math.round(33 * shade)})`;
         }
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(px + Math.cos(na) * nLen, py + Math.sin(na) * nLen);
-        ctx.stroke();
+        cCtx.lineWidth = lw;
+        cCtx.lineCap = 'round';
+        cCtx.beginPath();
+        cCtx.moveTo(px, py);
+        cCtx.lineTo(nx, ny);
+        cCtx.stroke();
+
+        aCtx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+        aCtx.lineWidth = lw;
+        aCtx.lineCap = 'round';
+        aCtx.beginPath();
+        aCtx.moveTo(px, py);
+        aCtx.lineTo(nx, ny);
+        aCtx.stroke();
       }
     };
 
     // Main central woody spine
-    ctx.strokeStyle = 'rgba(28, 20, 14, 0.96)';
-    ctx.lineWidth = 10;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(cx, baseY);
-    ctx.lineTo(cx, tipY + 26);
-    ctx.stroke();
+    cCtx.strokeStyle = '#2a2118';
+    cCtx.lineWidth = 9;
+    cCtx.lineCap = 'round';
+    cCtx.beginPath();
+    cCtx.moveTo(cx, baseY);
+    cCtx.lineTo(cx, tipY + 26);
+    cCtx.stroke();
+
+    aCtx.strokeStyle = '#ffffff';
+    aCtx.lineWidth = 10;
+    aCtx.lineCap = 'round';
+    aCtx.beginPath();
+    aCtx.moveTo(cx, baseY);
+    aCtx.lineTo(cx, tipY + 26);
+    aCtx.stroke();
 
     // 12 lush overlapping lateral bough shoots
     const pairs = 12;
@@ -128,7 +195,7 @@ function createConiferBoughTexture(): THREE.CanvasTexture {
       const frac = p / (pairs - 1);
       const by = baseY - (baseY - tipY - 30) * (0.04 + frac * 0.9);
       const envelope = Math.pow(1 - frac, 0.58);
-      const branchLen = (42 + envelope * 205) * (0.86 + rng() * 0.28);
+      const branchLen = (42 + envelope * 202) * (0.86 + rng() * 0.28);
 
       for (const side of [-1, 1]) {
         const bAngle = -Math.PI * 0.5 + side * (0.56 + (1 - frac) * 0.46 + (rng() - 0.5) * 0.14);
@@ -138,8 +205,8 @@ function createConiferBoughTexture(): THREE.CanvasTexture {
           bAngle,
           branchLen,
           Math.round(44 + envelope * 58),
-          0.76 + frac * 0.42,
-          0.07 + frac * 0.1
+          0.82 + frac * 0.36,
+          0.08 + frac * 0.12
         );
 
         if (branchLen > 70) {
@@ -148,29 +215,106 @@ function createConiferBoughTexture(): THREE.CanvasTexture {
             const sy = by + Math.sin(bAngle) * branchLen * subT;
             const subAngle = bAngle + side * (0.36 + rng() * 0.22);
             const subLen = branchLen * (0.48 - subT * 0.18);
-            drawBushyShoot(sx, sy, subAngle, subLen, 30, 0.84 + frac * 0.34, 0.1);
+            drawBushyShoot(sx, sy, subAngle, subLen, 30, 0.88 + frac * 0.3, 0.1);
           }
         }
       }
     }
 
     // Lush central ridge needles & full bushy conifer tip
-    drawBushyShoot(cx, baseY - 10, -Math.PI * 0.5, baseY - tipY - 10, 110, 0.95, 0.12);
+    drawBushyShoot(cx, baseY - 10, -Math.PI * 0.5, baseY - tipY - 10, 108, 0.96, 0.13);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+  const albedoMap = new THREE.CanvasTexture(colorCanvas);
+  albedoMap.colorSpace = THREE.SRGBColorSpace;
+  albedoMap.minFilter = THREE.LinearMipmapLinearFilter;
+  albedoMap.magFilter = THREE.LinearFilter;
+  albedoMap.needsUpdate = true;
+
+  const alphaMap = new THREE.CanvasTexture(alphaCanvas);
+  alphaMap.minFilter = THREE.LinearMipmapLinearFilter;
+  alphaMap.magFilter = THREE.LinearFilter;
+  alphaMap.needsUpdate = true;
+
+  return { albedoMap, alphaMap };
+}
+
+/**
+ * Modern AAA foliage material for nocturnal alpine conifers:
+ *  - Uses color-padded RGB albedo + separate alphaMap (zero dark mipmap fringe!)
+ *  - Enables alphaToCoverage for soft, anti-aliased distant pine needles
+ *  - Disables Three.js DoubleSide normal flipping so underside/back-facing boughs keep their
+ *    smooth outward-upward spherical canopy normal (eliminates harsh alternating black/lit strips!)
+ *  - Adds gentle nocturnal snow-bounce ambient + soft needle wrap so conifers blend
+ *    photorealistically into the moonlit & firework-lit alpine valley
+ */
+function createAlpineFoliageMaterial(textures: ConiferTextures): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    map: textures.albedoMap,
+    alphaMap: textures.alphaMap,
+    alphaTest: 0.38,
+    alphaToCoverage: true,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0.01,
+  });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vFoliageWorldPos;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vec4 fWorldPos = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          fWorldPos = instanceMatrix * fWorldPos;
+        #endif
+        fWorldPos = modelMatrix * fWorldPos;
+        vFoliageWorldPos = fWorldPos.xyz;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vFoliageWorldPos;`
+      )
+      // Keep smooth outward-upward canopy normals unflipped on BOTH sides of DoubleSide boughs!
+      // Without this, back-facing boughs invert their normal downward into pitch darkness.
+      .replace(
+        '#include <normal_fragment_begin>',
+        `vec3 normal = normalize( vNormal );
+        #ifdef FLAT_SHADED
+          vec3 fdx = dFdx( vViewPosition );
+          vec3 fdy = dFdy( vViewPosition );
+          normal = normalize( cross( fdx, fdy ) );
+        #endif
+        vec3 nonPerturbedNormal = normal;`
+      )
+      // Subtle nocturnal alpine sky/snow ambient bounce & soft foliage wrap
+      // so deep spruce shadows never crush into hard black cartoon cutouts
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        float canopyHeightTint = smoothstep(1.0, 22.0, vFoliageWorldPos.y);
+        vec3 nightBounce = mix(vec3(0.008, 0.014, 0.020), vec3(0.016, 0.024, 0.038), canopyHeightTint);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * nightBounce * 1.35;`
+      );
+  };
+
+  return mat;
 }
 
 /**
  * Botanical full-volume alpine conifer generator:
- *  - Combines a soft, irregular dark evergreen inner foliage core (eliminates skeletal
- *    "spear / fishbone" see-through gaps!) with 11–12 densely shingled golden-angle whorls
- *    of curved 3D V-trough arched boughs reaching right down to the ground skirt.
+ *  - Soft, irregular dark-green inner foliage core (smooth outward normals, gentle AO—never pitch black!)
+ *  - 11–12 densely shingled golden-angle whorls of curved 3D V-trough arched boughs
+ *  - Bushy natural conifer crown
  */
 function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): THREE.BufferGeometry {
   const rng = createRng(seed);
@@ -184,14 +328,12 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
   const isSpruce = species === 'spruce';
   const isPine = species === 'pine';
 
-  // Realistic fuller alpine evergreen proportions (height:width ~ 2.4–3.2 instead of skinny spears!)
   const totalHeight = isSpruce ? 9.4 : isPine ? 8.6 : 10.2;
   const skirtStartY = isPine ? 1.35 : 0.42;
   const baseRadius = isSpruce ? 3.55 : isPine ? 3.7 : 2.95;
   const whorlCount = isPine ? 10 : 12;
 
-  // 1. Irregular shadowed inner evergreen volume core (tucked cleanly inside the boughs so
-  //    light from snow behind the tree never slices through into a skeletal fishbone!)
+  // 1. Irregular shadowed inner evergreen core (gentle AO 0.48..0.78 so it blends softly with outer boughs)
   const coreRings = 6;
   const coreSides = 7;
   const coreBaseVert = vOff;
@@ -199,7 +341,7 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
     const frac = r / coreRings;
     const py = skirtStartY + 0.2 + (totalHeight - skirtStartY - 0.9) * frac;
     const rad = baseRadius * 0.56 * Math.pow(1 - frac * 0.92, isSpruce ? 0.92 : 1.02);
-    const ao = 0.24 + frac * 0.32;
+    const ao = 0.46 + frac * 0.34;
 
     for (let s = 0; s < coreSides; s++) {
       const ang = (s / coreSides) * Math.PI * 2 + r * 0.45;
@@ -208,9 +350,8 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
       const pz = Math.sin(ang) * rad * jitter;
 
       positions.push(px, py, pz);
-      const nLen = Math.hypot(px, 0.5, pz) || 1;
-      normals.push(px / nLen, 0.5 / nLen, pz / nLen);
-      // Sample solidly inside the dense needle center of the bough texture
+      const nLen = Math.hypot(px, 0.55, pz) || 1;
+      normals.push(px / nLen, 0.55 / nLen, pz / nLen);
       uvs.push(0.5 + Math.cos(ang) * 0.14, 0.35 + frac * 0.32);
       colors.push(ao, ao, ao);
       vOff++;
@@ -253,20 +394,22 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
     const tY = rootY - midDroop * 1.24 + tipSweep;
     const roll = (rng() - 0.5) * 0.22;
 
+    // Gentle natural AO gradient (0.48 interior -> 1.05 sunlit outer needle tips)
     const verts: Array<[number, number, number, number, number, number]> = [
-      [dx * rDist, rootY + archRidge * 0.45, dz * rDist, 0.5, 0.0, 0.26],
-      [dx * mDist - sx * halfW, mY - archRidge * 0.6 + roll, dz * mDist - sz * halfW, 0.0, 0.52, 0.72 + tierFrac * 0.18],
-      [dx * mDist, mY + archRidge * 0.9, dz * mDist, 0.5, 0.52, 0.58 + tierFrac * 0.2],
-      [dx * mDist + sx * halfW, mY - archRidge * 0.6 - roll, dz * mDist + sz * halfW, 1.0, 0.52, 0.72 + tierFrac * 0.18],
-      [dx * tDist - sx * halfW * 0.48, tY - archRidge * 0.24 + roll * 0.5, dz * tDist - sz * halfW * 0.48, 0.15, 1.0, 0.96 + tierFrac * 0.14],
-      [dx * tDist * 1.04, tY + archRidge * 0.16, dz * tDist * 1.04, 0.5, 1.0, 1.04 + tierFrac * 0.14],
-      [dx * tDist + sx * halfW * 0.48, tY - archRidge * 0.24 - roll * 0.5, dz * tDist + sz * halfW * 0.48, 0.85, 1.0, 0.96 + tierFrac * 0.14],
+      [dx * rDist, rootY + archRidge * 0.45, dz * rDist, 0.5, 0.0, 0.48],
+      [dx * mDist - sx * halfW, mY - archRidge * 0.6 + roll, dz * mDist - sz * halfW, 0.0, 0.52, 0.78 + tierFrac * 0.16],
+      [dx * mDist, mY + archRidge * 0.9, dz * mDist, 0.5, 0.52, 0.68 + tierFrac * 0.18],
+      [dx * mDist + sx * halfW, mY - archRidge * 0.6 - roll, dz * mDist + sz * halfW, 1.0, 0.52, 0.78 + tierFrac * 0.16],
+      [dx * tDist - sx * halfW * 0.48, tY - archRidge * 0.24 + roll * 0.5, dz * tDist - sz * halfW * 0.48, 0.15, 1.0, 0.96 + tierFrac * 0.12],
+      [dx * tDist * 1.04, tY + archRidge * 0.16, dz * tDist * 1.04, 0.5, 1.0, 1.04 + tierFrac * 0.12],
+      [dx * tDist + sx * halfW * 0.48, tY - archRidge * 0.24 - roll * 0.5, dz * tDist + sz * halfW * 0.48, 0.85, 1.0, 0.96 + tierFrac * 0.12],
     ];
 
     for (const [px, py, pz, u, v, ao] of verts) {
       positions.push(px, py, pz);
+      // Smooth spherical/conical canopy normal (consistent from every viewing angle!)
       const nx = px + dx * 0.35;
-      const ny = 0.45 + tierFrac * 0.65;
+      const ny = 0.58 + tierFrac * 0.65;
       const nz = pz + dz * 0.35;
       const nLen = Math.hypot(nx, ny, nz) || 1;
       normals.push(nx / nLen, ny / nLen, nz / nLen);
@@ -290,7 +433,6 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
     const frac = w / Math.max(1, whorlCount - 1);
     const whorlY = skirtStartY + (totalHeight - skirtStartY - 0.85) * Math.pow(frac, 0.94);
 
-    // Fuller bushy crown envelope (convex/broad lower & mid tiers tapering naturally to a bushy crown)
     const profilePow = isSpruce ? 0.86 : isPine ? 0.76 : 0.98;
     const crownRadius = baseRadius * Math.pow(1 - frac * 0.82, profilePow);
     const branchesInWhorl = frac < 0.5 ? 6 : frac < 0.82 ? 5 : 4;
@@ -302,10 +444,8 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
       const az = phiAccum + (b / branchesInWhorl) * Math.PI * 2;
       const lenJitter = 0.84 + rng() * 0.32;
       const length = Math.max(0.75, crownRadius * lenJitter);
-      // Wide overlapping fronds shingle seamlessly over lower tiers
       const width = length * (isSpruce ? 1.15 : 1.08) * (0.9 + rng() * 0.22);
 
-      // Generous natural winter snow-load droop so upper tiers overlap lower tiers cleanly
       const midDroop = (1.12 * (1 - frac * 0.78) + 0.12) * (isPine ? 0.85 : 1.05);
       const tipSweep = isSpruce ? 0.26 + frac * 0.35 : 0.18 + frac * 0.3;
 
@@ -321,7 +461,7 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
     }
   }
 
-  // Bushy conifer crown tuft (fuller natural conifer top instead of a naked sharp needle)
+  // Bushy conifer crown tuft
   const spireStartY = totalHeight - 2.2;
   const spireTopY = totalHeight + (isSpruce ? 0.55 : isPine ? 0.25 : 0.75);
   const spireBaseW = isSpruce ? 1.18 : isPine ? 1.28 : 0.96;
@@ -331,14 +471,14 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
     const sz = Math.sin(az);
 
     const pts: Array<[number, number, number, number, number, number]> = [
-      [-sx * spireBaseW, spireStartY, -sz * spireBaseW, 0.08, 0.0, 0.62],
-      [sx * spireBaseW, spireStartY, sz * spireBaseW, 0.92, 0.0, 0.62],
-      [-sx * 0.42, spireTopY, -sz * 0.42, 0.22, 1.0, 1.02],
-      [sx * 0.42, spireTopY, sz * 0.42, 0.78, 1.0, 1.02],
+      [-sx * spireBaseW, spireStartY, -sz * spireBaseW, 0.08, 0.0, 0.74],
+      [sx * spireBaseW, spireStartY, sz * spireBaseW, 0.92, 0.0, 0.74],
+      [-sx * 0.42, spireTopY, -sz * 0.42, 0.22, 1.0, 1.04],
+      [sx * 0.42, spireTopY, sz * 0.42, 0.78, 1.0, 1.04],
     ];
     for (const [px, py, pz, u, v, ao] of pts) {
       positions.push(px, py, pz);
-      const ny = 0.75 + ((py - spireStartY) / (spireTopY - spireStartY)) * 0.5;
+      const ny = 0.78 + ((py - spireStartY) / (spireTopY - spireStartY)) * 0.5;
       const nLen = Math.hypot(px, ny, pz) || 1;
       normals.push(px / nLen, ny / nLen, pz / nLen);
       uvs.push(u, v);
@@ -359,8 +499,7 @@ function buildBotanicalConiferGeometry(species: ConiferSpecies, seed: number): T
 
 /**
  * Builds a lush, dense, continuous 3-species Alpine Conifer Forest carpeting the lake
- * shoreline and foothills (interlocking dark evergreen stands with natural height variation),
- * while keeping walking trails, vantage points, and the pier corridor cleanly open.
+ * shoreline and foothills with AAA color-padded alphaToCoverage foliage & unflipped canopy normals.
  */
 export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = false): THREE.Group {
   const forest = new THREE.Group();
@@ -377,11 +516,8 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
     const slope = query.getSlope(x, z);
     if (slope > 0.68) return { ok: false, y, slope };
 
-    // Keep the southern wooden viewing pier corridor & beach landing clear
     if (Math.abs(x) < 11.5 && z > 12 && z < 58) return { ok: false, y, slope };
 
-    // Keep scenic clearings around walkable vantage points (tighter at North Shore so
-    // the far treeline stays lush and continuous when viewed across the bay from the pier)
     for (const v of query.vantages) {
       const clearRadius = v.z < -60 ? 7.5 : 10.5;
       if (Math.hypot(x - v.x, z - v.z) < clearRadius) return { ok: false, y, slope };
@@ -390,12 +526,10 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
     return { ok: true, y, slope };
   };
 
-  // Pass 1: Continuous lush shoreline & foothill forest belt (concentrated right around the bay
-  //         so the far shore reads as a genuine dense alpine forest wall, zero bald lawn gaps!)
+  // Pass 1: Continuous lush shoreline & foothill forest belt
   const shorelineTarget = Math.floor(maxTrees * 0.68);
   for (let attempt = 0; attempt < shorelineTarget * 5 && placements.length < shorelineTarget; attempt++) {
     const angle = rng() * Math.PI * 2;
-    // Focus tightly along the lake perimeter & lower slopes (r = 52..118m around lake center)
     const radius = 50 + Math.pow(rng(), 0.88) * 72;
     const cx = Math.cos(angle) * radius * 1.12;
     const cz = Math.sin(angle) * radius * 0.92 - 22;
@@ -403,7 +537,6 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
     const check = canPlaceAt(cx, cz);
     if (!check.ok || check.y > 19.5) continue;
 
-    // Tight interlocking cluster of 2-4 varied-height evergreens
     const clump = 2 + Math.floor(rng() * 3);
     for (let k = 0; k < clump && placements.length < shorelineTarget; k++) {
       const jr = k === 0 ? 0 : 1.5 + rng() * 4.6;
@@ -466,20 +599,13 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
     });
   }
 
-  const boughTex = createConiferBoughTexture();
-  const foliageMat = new THREE.MeshStandardMaterial({
-    map: boughTex,
-    alphaTest: 0.32,
-    side: THREE.DoubleSide,
-    vertexColors: true,
-    roughness: 0.93,
-    metalness: 0.01,
-  });
+  const textures = createConiferBoughTextures();
+  const foliageMat = createAlpineFoliageMaterial(textures);
 
   const trunkGeo = new THREE.CylinderGeometry(0.06, 0.24, 5.2, 5);
   trunkGeo.translate(0, 2.6, 0);
   const trunkMat = new THREE.MeshStandardMaterial({
-    color: '#160f0b',
+    color: '#1b1410',
     roughness: 0.96,
     metalness: 0.01,
   });
@@ -496,7 +622,7 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, placements.length);
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
-  const frostTint = new THREE.Color('#667a96');
+  const frostTint = new THREE.Color('#7084a0');
 
   let trunkIdx = 0;
   const speciesList: Array<{ key: ConiferSpecies; seed: number }> = [
@@ -522,16 +648,16 @@ export function buildAlpineConiferForest(query: ForestTerrainQuery, isMobile = f
       canopyMesh.setMatrixAt(i, dummy.matrix);
       trunks.setMatrixAt(trunkIdx++, dummy.matrix);
 
-      // Rich nocturnal blue-spruce & deep forest pine palette
-      const shade = 0.52 + ((i * 41 + seed) % 100) * 0.0052;
-      const blueTone = key === 'spruce' ? 0.08 : 0.03;
+      // Deep, moody nocturnal blue-spruce & alpine fir tones (rich dark conifer realism at night)
+      const shade = 0.58 + ((i * 41 + seed) % 100) * 0.0046;
+      const blueTone = key === 'spruce' ? 0.07 : 0.03;
       color.setRGB(
-        0.42 * shade,
-        0.62 * shade,
-        (0.56 + blueTone) * shade
+        0.33 * shade,
+        0.49 * shade,
+        (0.47 + blueTone) * shade
       );
 
-      const frost = smoothstep(14.0, 25.0, t.y) * 0.3;
+      const frost = smoothstep(14.0, 25.0, t.y) * 0.32;
       if (frost > 0.01) {
         color.lerp(frostTint, frost);
       }
