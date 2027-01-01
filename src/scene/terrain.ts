@@ -302,17 +302,26 @@ function buildPineForest(): THREE.Group {
   const forest = new THREE.Group();
   const rng = createRng(20270101);
 
-  const treeSpots: { x: number; y: number; z: number; scale: number; rot: number }[] = [];
-  const targetTrees = 560;
+  const treeSpots: {
+    x: number;
+    y: number;
+    z: number;
+    scaleXZ: number;
+    scaleY: number;
+    rot: number;
+    leanX: number;
+    leanZ: number;
+  }[] = [];
+  const targetTrees = 680;
 
-  for (let attempt = 0; attempt < 3600 && treeSpots.length < targetTrees; attempt++) {
+  for (let attempt = 0; attempt < 4600 && treeSpots.length < targetTrees; attempt++) {
     const angle = rng() * Math.PI * 2;
-    const radius = 58 + rng() * 140;
+    const radius = 56 + rng() * 144;
     const x = Math.cos(angle) * radius;
     const z = Math.sin(angle) * radius - 14;
 
     const y = getTerrainHeight(x, z);
-    if (y < 2.2 || y > 28.0) continue;
+    if (y < 1.9 || y > 26.5) continue;
 
     const slope = getTerrainSlope(x, z);
     if (slope > 0.62) continue;
@@ -330,67 +339,337 @@ function buildPineForest(): THREE.Group {
     }
     if (tooCloseToVantage) continue;
 
-    const scale = 0.72 + rng() * 0.95;
-    treeSpots.push({ x, y, z, scale, rot: rng() * Math.PI * 2 });
+    // Organic mix of tall slender alpine spruces and smaller shoreline saplings
+    const baseScale = 0.65 + Math.pow(rng(), 0.85) * 1.15;
+    const slender = 0.82 + rng() * 0.34;
+    treeSpots.push({
+      x,
+      y,
+      z,
+      scaleXZ: baseScale * slender,
+      scaleY: baseScale * (0.95 + rng() * 0.35),
+      rot: rng() * Math.PI * 2,
+      leanX: (rng() - 0.5) * 0.075,
+      leanZ: (rng() - 0.5) * 0.075,
+    });
   }
 
   const count = treeSpots.length;
 
-  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.34, 2.2, 5);
-  trunkGeo.translate(0, 1.1, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ color: '#211814', roughness: 0.95 });
-
-  const lowerConeGeo = new THREE.ConeGeometry(2.1, 4.6, 6);
-  lowerConeGeo.translate(0, 3.8, 0);
-  const upperConeGeo = new THREE.ConeGeometry(1.5, 4.0, 6);
-  upperConeGeo.translate(0, 6.2, 0);
-
-  const foliageMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    roughness: 0.92,
+  // Tapered dark rough-bark trunk extending cleanly up through the lower boughs
+  const trunkGeo = new THREE.CylinderGeometry(0.08, 0.28, 6.2, 6);
+  trunkGeo.translate(0, 3.1, 0);
+  const trunkMat = new THREE.MeshStandardMaterial({
+    color: '#1b130e',
+    roughness: 0.96,
     metalness: 0.02,
   });
 
+  // Procedural feathered pine-needle bough texture + layered multi-tier spruce canopy geometry
+  const boughTex = createPineBoughTexture();
+  const foliageGeo = buildAlpineSpruceCanopyGeometry();
+  const foliageMat = new THREE.MeshStandardMaterial({
+    map: boughTex,
+    alphaTest: 0.34,
+    side: THREE.DoubleSide,
+    vertexColors: true,
+    roughness: 0.92,
+    metalness: 0.01,
+  });
+
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
-  const lowerCones = new THREE.InstancedMesh(lowerConeGeo, foliageMat, count);
-  const upperCones = new THREE.InstancedMesh(upperConeGeo, foliageMat, count);
+  const canopies = new THREE.InstancedMesh(foliageGeo, foliageMat, count);
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
-  const frostTint = new THREE.Color('#6f829c');
+  const frostTint = new THREE.Color('#7a8da8');
 
   for (let i = 0; i < count; i++) {
     const t = treeSpots[i];
-    dummy.position.set(t.x, t.y - 0.25, t.z);
-    dummy.rotation.set(0, t.rot, 0);
-    dummy.scale.set(t.scale, t.scale * (0.95 + (i % 5) * 0.04), t.scale);
+    dummy.position.set(t.x, t.y - 0.3, t.z);
+    dummy.rotation.set(t.leanX, t.rot, t.leanZ);
+    dummy.scale.set(t.scaleXZ, t.scaleY, t.scaleXZ);
     dummy.updateMatrix();
 
     trunks.setMatrixAt(i, dummy.matrix);
-    lowerCones.setMatrixAt(i, dummy.matrix);
-    upperCones.setMatrixAt(i, dummy.matrix);
+    canopies.setMatrixAt(i, dummy.matrix);
 
-    // Deep nocturnal alpine spruce with subtle frost dusting on higher-elevation tree crowns
-    const shade = 0.72 + ((i * 37) % 100) * 0.0045;
-    color.setRGB(0.024 * shade, 0.058 * shade, 0.048 * shade);
-    lowerCones.setColorAt(i, color);
-
-    const upperColor = color.clone().multiplyScalar(1.12);
-    const frostAmount = smoothstep(12.0, 24.0, t.y) * 0.34;
+    // Subtle organic spruce hue variation + faint high-altitude winter frost tint
+    const shade = 0.72 + ((i * 37) % 100) * 0.0052;
+    const blueShift = ((i * 53) % 100) * 0.0018;
+    color.setRGB(
+      0.56 * shade,
+      (0.76 + blueShift * 0.3) * shade,
+      (0.68 + blueShift) * shade
+    );
+    const frostAmount = smoothstep(13.0, 25.0, t.y) * 0.28;
     if (frostAmount > 0.01) {
-      upperColor.lerp(frostTint, frostAmount);
+      color.lerp(frostTint, frostAmount);
     }
-    upperCones.setColorAt(i, upperColor);
+    canopies.setColorAt(i, color);
   }
 
   trunks.instanceMatrix.needsUpdate = true;
-  lowerCones.instanceMatrix.needsUpdate = true;
-  upperCones.instanceMatrix.needsUpdate = true;
-  if (lowerCones.instanceColor) lowerCones.instanceColor.needsUpdate = true;
-  if (upperCones.instanceColor) upperCones.instanceColor.needsUpdate = true;
+  canopies.instanceMatrix.needsUpdate = true;
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
 
-  forest.add(trunks, lowerCones, upperCones);
+  forest.add(trunks, canopies);
   return forest;
+}
+
+/**
+ * Draws a crisp 256x256 RGBA procedural alpine spruce bough texture with
+ * central woody stem, branching side twigs, and hundreds of individual dark pine needles.
+ */
+function createPineBoughTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    const rng = createRng(88421);
+
+    const cx = size * 0.5;
+    const baseY = size * 0.96;
+    const tipY = size * 0.05;
+
+    const drawNeedleTuft = (
+      ox: number,
+      oy: number,
+      angle: number,
+      len: number,
+      count: number,
+      darkFactor: number
+    ) => {
+      for (let i = 0; i < count; i++) {
+        const t = i / Math.max(1, count - 1);
+        const px = ox + Math.cos(angle) * len * t;
+        const py = oy + Math.sin(angle) * len * t;
+        const side = i % 2 === 0 ? 1 : -1;
+        const spread = (0.48 + rng() * 0.52) * side;
+        const needleLen = (7 + rng() * 11) * (1.0 - t * 0.42);
+        const na = angle + spread;
+
+        const r = Math.round((14 + rng() * 16) * darkFactor);
+        const g = Math.round((34 + rng() * 28) * darkFactor);
+        const b = Math.round((27 + rng() * 22) * darkFactor);
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${0.88 + rng() * 0.12})`;
+        ctx.lineWidth = 1.45 + rng() * 0.95;
+        ctx.lineCap = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + Math.cos(na) * needleLen, py + Math.sin(na) * needleLen);
+        ctx.stroke();
+      }
+    };
+
+    // Main central woody branch spine
+    ctx.strokeStyle = 'rgba(38, 28, 20, 0.95)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(cx, baseY);
+    ctx.lineTo(cx, tipY + 12);
+    ctx.stroke();
+
+    // Branching feathered lateral sub-twigs narrowing from base to ragged tip
+    const pairCount = 9;
+    for (let p = 0; p < pairCount; p++) {
+      const frac = p / (pairCount - 1);
+      const by = baseY - (baseY - tipY - 18) * (0.08 + frac * 0.86);
+      const widthScale = Math.pow(1 - frac, 0.72);
+      const branchLen = (18 + widthScale * 96) * (0.86 + rng() * 0.28);
+
+      for (const side of [-1, 1]) {
+        const bAngle = -Math.PI * 0.5 + side * (0.62 + (1 - frac) * 0.42 + (rng() - 0.5) * 0.16);
+        const ex = cx + Math.cos(bAngle) * branchLen;
+        const ey = by + Math.sin(bAngle) * branchLen;
+
+        // Woody twig core
+        ctx.strokeStyle = 'rgba(34, 25, 18, 0.9)';
+        ctx.lineWidth = Math.max(1.5, 3.2 * widthScale);
+        ctx.beginPath();
+        ctx.moveTo(cx, by);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+
+        // Dense needles radiating along both sides of the twig
+        drawNeedleTuft(cx, by, bAngle, branchLen, Math.round(22 + widthScale * 30), 0.78 + frac * 0.35);
+
+        // Secondary forked sub-shoot on wider lower boughs for fuller natural silhouette
+        if (branchLen > 42) {
+          const subStart = 0.38 + rng() * 0.22;
+          const sx = cx + Math.cos(bAngle) * branchLen * subStart;
+          const sy = by + Math.sin(bAngle) * branchLen * subStart;
+          const subAngle = bAngle + side * (0.34 + rng() * 0.18);
+          const subLen = branchLen * (0.42 + rng() * 0.16);
+          drawNeedleTuft(sx, sy, subAngle, subLen, 18, 0.85 + frac * 0.28);
+        }
+      }
+    }
+
+    // Center spine needles & ragged spruce tip tuft
+    drawNeedleTuft(cx, baseY - 10, -Math.PI * 0.5, baseY - tipY - 10, 46, 0.92);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Builds a single lightweight, organic multi-tier alpine spruce canopy geometry (~22 angled
+ * drooping bough fronds + vertical silhouette spire cards) with smooth outward-biased canopy
+ * normals and baked interior ambient occlusion so instanced trees shade like real 3D conifers.
+ */
+function buildAlpineSpruceCanopyGeometry(): THREE.BufferGeometry {
+  const rng = createRng(55123);
+  const positions: number[] = [];
+  const normals: number[] = [];
+  const uvs: number[] = [];
+  const colors: number[] = [];
+  const indices: number[] = [];
+
+  let vertOffset = 0;
+
+  const pushBoughQuad = (
+    rootY: number,
+    azimuth: number,
+    length: number,
+    width: number,
+    droop: number,
+    tierFrac: number
+  ) => {
+    const dirX = Math.cos(azimuth);
+    const dirZ = Math.sin(azimuth);
+    const sideX = -dirZ;
+    const sideZ = dirX;
+
+    // Slight organic arch: root anchored inside trunk, mid-sag drooping slightly at outer tip
+    const rootOffset = -0.18;
+    const rx = dirX * rootOffset;
+    const rz = dirZ * rootOffset;
+    const tx = dirX * length;
+    const tz = dirZ * length;
+    const tipY = rootY - droop;
+
+    const halfW = width * 0.5;
+    // Slight roll so neighboring boughs catch light at natural varied angles
+    const rollLift = (rng() - 0.5) * 0.22;
+
+    const pts: Array<[number, number, number, number, number, number]> = [
+      // [x, y, z, u, v, ao]
+      [rx - sideX * halfW * 0.55, rootY + rollLift, rz - sideZ * halfW * 0.55, 0.0, 0.0, 0.34],
+      [rx + sideX * halfW * 0.55, rootY - rollLift, rz + sideZ * halfW * 0.55, 1.0, 0.0, 0.34],
+      [tx - sideX * halfW, tipY + rollLift * 0.6, tz - sideZ * halfW, 0.0, 1.0, 0.92 + tierFrac * 0.14],
+      [tx + sideX * halfW, tipY - rollLift * 0.6, tz + sideZ * halfW, 1.0, 1.0, 0.92 + tierFrac * 0.14],
+    ];
+
+    for (const [px, py, pz, u, v, ao] of pts) {
+      positions.push(px, py, pz);
+
+      // Smooth outward & upward conical foliage normal (eliminates flat-card lighting seams!)
+      const nx = px + dirX * 0.45;
+      const ny = 0.55 + tierFrac * 0.55;
+      const nz = pz + dirZ * 0.45;
+      const nLen = Math.hypot(nx, ny, nz) || 1;
+      normals.push(nx / nLen, ny / nLen, nz / nLen);
+
+      uvs.push(u, v);
+      colors.push(ao, ao, ao);
+    }
+
+    indices.push(
+      vertOffset,
+      vertOffset + 1,
+      vertOffset + 2,
+      vertOffset + 2,
+      vertOffset + 1,
+      vertOffset + 3
+    );
+    vertOffset += 4;
+  };
+
+  // 6 spiraled tiers of drooping alpine spruce boughs tapering naturally from wide base to spire
+  const tiers = [
+    { y: 2.15, count: 6, len: 2.55, width: 2.25, droop: 0.95 },
+    { y: 3.35, count: 6, len: 2.25, width: 2.05, droop: 0.85 },
+    { y: 4.55, count: 5, len: 1.92, width: 1.82, droop: 0.72 },
+    { y: 5.7, count: 5, len: 1.56, width: 1.55, droop: 0.58 },
+    { y: 6.75, count: 4, len: 1.18, width: 1.25, droop: 0.42 },
+    { y: 7.7, count: 4, len: 0.82, width: 0.95, droop: 0.25 },
+  ];
+
+  tiers.forEach((tier, tIdx) => {
+    const tierFrac = tIdx / (tiers.length - 1);
+    const angleOffset = tIdx * 0.58 + rng() * 0.35;
+    for (let i = 0; i < tier.count; i++) {
+      const az = angleOffset + (i / tier.count) * Math.PI * 2 + (rng() - 0.5) * 0.32;
+      const yJitter = (rng() - 0.5) * 0.34;
+      const lenJitter = 0.84 + rng() * 0.32;
+      const wJitter = 0.88 + rng() * 0.24;
+      pushBoughQuad(
+        tier.y + yJitter,
+        az,
+        tier.len * lenJitter,
+        tier.width * wJitter,
+        tier.droop * (0.85 + rng() * 0.3),
+        tierFrac
+      );
+    }
+  });
+
+  // 2 crossed vertical spire cards for the delicate ragged crown apex & solid side silhouette
+  for (let c = 0; c < 2; c++) {
+    const az = c * (Math.PI * 0.5) + 0.35;
+    const sx = Math.cos(az);
+    const sz = Math.sin(az);
+    const baseW = 1.65;
+    const topW = 0.55;
+    const y0 = 2.6;
+    const y1 = 9.25;
+
+    const pts: Array<[number, number, number, number, number, number]> = [
+      [-sx * baseW, y0, -sz * baseW, 0.0, 0.0, 0.58],
+      [sx * baseW, y0, sz * baseW, 1.0, 0.0, 0.58],
+      [-sx * topW, y1, -sz * topW, 0.0, 1.0, 1.05],
+      [sx * topW, y1, sz * topW, 1.0, 1.0, 1.05],
+    ];
+
+    for (const [px, py, pz, u, v, ao] of pts) {
+      positions.push(px, py, pz);
+      const ny = 0.65 + ((py - y0) / (y1 - y0)) * 0.55;
+      const nLen = Math.hypot(px, ny, pz) || 1;
+      normals.push(px / nLen, ny / nLen, pz / nLen);
+      uvs.push(u, v);
+      colors.push(ao, ao, ao);
+    }
+
+    indices.push(
+      vertOffset,
+      vertOffset + 1,
+      vertOffset + 2,
+      vertOffset + 2,
+      vertOffset + 1,
+      vertOffset + 3
+    );
+    vertOffset += 4;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  return geo;
 }
 
 function buildLanterns(): {
