@@ -4,6 +4,7 @@ import { BargeSpec, LakeReflectionLight, MAX_REFLECTION_LIGHTS } from '../scene/
 import { FireworkParticlePool } from './particlePool';
 import { ColorTheme, detonateShell, eruptMine, PALETTES, SecondaryBurstSeed, ShellKind } from './shellTypes';
 import { SmokePool } from './smokePool';
+import { SmokeTrailPool } from './smokeTrailPool';
 
 export interface LaunchRequest {
   bargeIndex: number; // 0..4
@@ -44,6 +45,7 @@ interface DynamicBurstLight {
 export class FireworkManager {
   public readonly pool: FireworkParticlePool;
   public readonly smoke: SmokePool;
+  public readonly smokeTrails: SmokeTrailPool;
   private readonly barges: BargeSpec[];
   private readonly sound: SoundEngine;
 
@@ -56,9 +58,12 @@ export class FireworkManager {
     this.barges = barges;
     this.sound = sound;
 
-    // Add smoke pool first (renderOrder 1) and additive sparks second (renderOrder 2)
+    // Add soft smoke haze & continuous 3D smoke ribbons (renderOrder 1) before additive sparks (renderOrder 2)
     this.smoke = new SmokePool(isMobile ? 360 : 720, 0.55);
     scene.add(this.smoke.points);
+
+    this.smokeTrails = new SmokeTrailPool(isMobile ? 140 : 280, 0.55);
+    scene.add(this.smokeTrails.mesh);
 
     this.pool = new FireworkParticlePool(36000);
     scene.add(this.pool.points);
@@ -84,6 +89,7 @@ export class FireworkManager {
     this.secondaries.length = 0;
     this.pool.clear();
     this.smoke.clear();
+    this.smokeTrails.clear();
     for (const slot of this.burstLights) {
       slot.active = false;
       slot.light.intensity = 0;
@@ -117,6 +123,9 @@ export class FireworkManager {
       this.spawnBurstLight(lightPos, result.lightColor, result.lightIntensity, 1.35);
       this.sound.playMineEruption(startPos, Math.min(1.3, 0.72 + scale * 0.35), result.hasCrackle);
       this.spawnMineSmoke(startPos, result.lightColor, scale, tilt);
+      for (const ts of result.trailSeeds) {
+        this.smokeTrails.spawn(ts);
+      }
       for (const seed of result.secondarySeeds) {
         this.secondaries.push(seed);
       }
@@ -142,6 +151,24 @@ export class FireworkManager {
       scale,
       trailAccum: 0,
       smokeAccum: 0,
+    });
+
+    // Continuous curving smoke ribbon tracing the ascending rocket/comet arc
+    this.smokeTrails.spawn({
+      x: startPos.x,
+      y: startPos.y,
+      z: startPos.z,
+      vx,
+      vy,
+      vz,
+      burnDuration: fuse,
+      lingerLife: req.kind === 'comet' ? 5.6 : 4.8,
+      startWidth: req.kind === 'comet' ? 0.38 : 0.28,
+      endWidth: req.kind === 'comet' ? 1.65 : 1.35,
+      drag: 0.0,
+      gravityScale: 1.0,
+      maxAlpha: req.kind === 'comet' ? 0.2 : 0.16,
+      tint: req.kind === 'comet' ? theme.primary : PALETTES.champagne.primary,
     });
 
     // Brief muzzle flash & tiny lift-charge smoke puff at the barge mortar
@@ -238,6 +265,9 @@ export class FireworkManager {
           r.kind === 'willow' || r.kind === 'text2027' ? 2.6 : 1.7
         );
         this.spawnBurstSmoke(r.pos, r.kind, result.lightColor, r.scale);
+        for (const ts of result.trailSeeds) {
+          this.smokeTrails.spawn(ts);
+        }
 
         if (r.kind !== 'comet') {
           let acousticStyle: BurstAcousticStyle = 'heavy';
@@ -327,9 +357,10 @@ export class FireworkManager {
       });
     }
 
-    // 4. Advance GPU particle pool & dynamically lit smoke puffs
+    // 4. Advance GPU particle pool, soft smoke haze & continuous 3D smoke ribbons
     this.pool.update(safeDt, elapsed);
     this.smoke.update(safeDt, elapsed, this.activeReflectionLights);
+    this.smokeTrails.update(safeDt, elapsed, this.activeReflectionLights);
 
     return this.activeReflectionLights;
   }

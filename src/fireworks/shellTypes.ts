@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { FireworkParticlePool } from './particlePool';
+import { SmokeTrailSeed } from './smokeTrailPool';
 
 export type ShellKind =
   | 'chrysanthemum'
@@ -87,6 +88,7 @@ export interface BurstResult {
   lightIntensity: number;
   hasCrackle: boolean;
   secondarySeeds: SecondaryBurstSeed[];
+  trailSeeds: SmokeTrailSeed[];
 }
 
 function randomSphereDir(out: THREE.Vector3): THREE.Vector3 {
@@ -114,6 +116,7 @@ export function detonateShell(
 ): BurstResult {
   const dir = new THREE.Vector3();
   const secondarySeeds: SecondaryBurstSeed[] = [];
+  const trailSeeds: SmokeTrailSeed[] = [];
   const p = theme.primary;
   const s = theme.secondary;
   const a = theme.accent;
@@ -144,9 +147,11 @@ export function detonateShell(
 
   if (kind === 'chrysanthemum') {
     const count = Math.round(165 * scale);
+    const trailStride = Math.max(6, Math.floor(count / 20));
     for (let i = 0; i < count; i++) {
       randomSphereDir(dir);
       const speed = (22 + (Math.random() - 0.5) * 4.5) * scale;
+      const life = 1.85 + Math.random() * 0.65;
       pool.spawn({
         x: origin.x,
         y: origin.y,
@@ -160,7 +165,7 @@ export function detonateShell(
         r2: s.r,
         g2: s.g,
         b2: s.b,
-        life: 1.85 + Math.random() * 0.65,
+        life,
         size: 1.95 * scale,
         drag: 1.42,
         gravityScale: 0.68,
@@ -169,6 +174,25 @@ export function detonateShell(
         trailSize: 0.95 * scale,
         trailLife: 0.42,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: dir.x * speed,
+          vy: dir.y * speed,
+          vz: dir.z * speed,
+          burnDuration: life * 0.85,
+          lingerLife: 5.4 + Math.random() * 2.0,
+          startWidth: 0.26 * scale,
+          endWidth: 1.55 * scale,
+          drag: 1.42,
+          gravityScale: 0.68,
+          maxAlpha: 0.17,
+          tint: p.clone(),
+        });
+      }
     }
     // Inner contrasting pistil core
     const coreCount = Math.round(55 * scale);
@@ -195,16 +219,18 @@ export function detonateShell(
         twinkle: 0.45,
       });
     }
-    return { lightColor: p.clone(), lightIntensity: 1.25 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.25 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'peony') {
     const count = Math.round(210 * scale);
+    const trailStride = Math.max(10, Math.floor(count / 16));
     for (let i = 0; i < count; i++) {
       randomSphereDir(dir);
       const speed = (20 + (Math.random() - 0.5) * 3.8) * scale;
       const useAccent = Math.random() < 0.22;
       const col1 = useAccent ? a : p;
+      const life = 1.65 + Math.random() * 0.55;
       pool.spawn({
         x: origin.x,
         y: origin.y,
@@ -218,7 +244,7 @@ export function detonateShell(
         r2: s.r,
         g2: s.g,
         b2: s.b,
-        life: 1.65 + Math.random() * 0.55,
+        life,
         size: 2.25 * scale,
         drag: 1.55,
         gravityScale: 0.58,
@@ -227,29 +253,53 @@ export function detonateShell(
         trailSize: 0.85 * scale,
         trailLife: 0.26,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: dir.x * speed,
+          vy: dir.y * speed,
+          vz: dir.z * speed,
+          burnDuration: life * 0.8,
+          lingerLife: 4.8 + Math.random() * 1.8,
+          startWidth: 0.22 * scale,
+          endWidth: 1.35 * scale,
+          drag: 1.55,
+          gravityScale: 0.58,
+          maxAlpha: 0.14,
+          tint: p.clone(),
+        });
+      }
     }
-    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'willow') {
     const count = Math.round(135 * scale);
+    const trailStride = Math.max(5, Math.floor(count / 22));
     for (let i = 0; i < count; i++) {
       randomSphereDir(dir);
       const speed = (17 + Math.random() * 6.5) * scale;
+      const vx = dir.x * speed;
+      const vy = dir.y * speed * 0.88 + 2.0;
+      const vz = dir.z * speed;
+      const life = 3.1 + Math.random() * 1.1;
       pool.spawn({
         x: origin.x,
         y: origin.y,
         z: origin.z,
-        vx: dir.x * speed,
-        vy: dir.y * speed * 0.88 + 2.0,
-        vz: dir.z * speed,
+        vx,
+        vy,
+        vz,
         r: p.r,
         g: p.g,
         b: p.b,
         r2: s.r * 0.85,
         g2: s.g * 0.55,
         b2: s.b * 0.3,
-        life: 3.1 + Math.random() * 1.1,
+        life,
         size: 1.85 * scale,
         drag: 1.15,
         gravityScale: 0.82,
@@ -258,8 +308,27 @@ export function detonateShell(
         trailSize: 0.92 * scale,
         trailLife: 0.68,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx,
+          vy,
+          vz,
+          burnDuration: life * 0.82,
+          lingerLife: 6.8 + Math.random() * 2.2,
+          startWidth: 0.3 * scale,
+          endWidth: 1.8 * scale,
+          drag: 1.15,
+          gravityScale: 0.82,
+          maxAlpha: 0.2,
+          tint: p.clone(),
+        });
+      }
     }
-    return { lightColor: p.clone(), lightIntensity: 1.3 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.3 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'ring') {
@@ -269,10 +338,12 @@ export function detonateShell(
     const rot = new THREE.Euler(tiltX, Math.random() * Math.PI, tiltZ);
 
     const ringCount = Math.round(120 * scale);
+    const trailStride = Math.max(7, Math.floor(ringCount / 16));
     for (let i = 0; i < ringCount; i++) {
       const ang = (i / ringCount) * Math.PI * 2;
       const spd = (24 + (Math.random() - 0.5) * 1.6) * scale;
       dir.set(Math.cos(ang), (Math.random() - 0.5) * 0.06, Math.sin(ang)).applyEuler(rot);
+      const life = 1.9 + Math.random() * 0.35;
 
       pool.spawn({
         x: origin.x,
@@ -287,7 +358,7 @@ export function detonateShell(
         r2: s.r,
         g2: s.g,
         b2: s.b,
-        life: 1.9 + Math.random() * 0.35,
+        life,
         size: 2.2 * scale,
         drag: 1.48,
         gravityScale: 0.45,
@@ -296,6 +367,25 @@ export function detonateShell(
         trailSize: 0.9 * scale,
         trailLife: 0.3,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: dir.x * spd,
+          vy: dir.y * spd,
+          vz: dir.z * spd,
+          burnDuration: life * 0.85,
+          lingerLife: 5.2 + Math.random() * 1.6,
+          startWidth: 0.25 * scale,
+          endWidth: 1.45 * scale,
+          drag: 1.48,
+          gravityScale: 0.45,
+          maxAlpha: 0.16,
+          tint: p.clone(),
+        });
+      }
     }
 
     const innerCount = Math.round(64 * scale);
@@ -322,11 +412,11 @@ export function detonateShell(
         twinkle: 0.4,
       });
     }
-    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'palm') {
-    // 7–9 thick arching golden fronds
+    // 8 thick arching golden fronds — each frond leaves a rich, unmistakable arching smoke plume!
     const fronds = 8;
     for (let f = 0; f < fronds; f++) {
       const az = (f / fronds) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
@@ -334,6 +424,23 @@ export function detonateShell(
       const baseVx = Math.cos(az) * Math.cos(elev);
       const baseVy = Math.sin(elev) + 0.25;
       const baseVz = Math.sin(az) * Math.cos(elev);
+
+      trailSeeds.push({
+        x: origin.x,
+        y: origin.y,
+        z: origin.z,
+        vx: baseVx * 25 * scale,
+        vy: baseVy * 25 * scale,
+        vz: baseVz * 25 * scale,
+        burnDuration: 2.1,
+        lingerLife: 6.4 + Math.random() * 1.8,
+        startWidth: 0.45 * scale,
+        endWidth: 2.15 * scale,
+        drag: 1.18,
+        gravityScale: 0.92,
+        maxAlpha: 0.22,
+        tint: p.clone(),
+      });
 
       for (let k = 0; k < 14; k++) {
         const spd = (15 + k * 0.95) * scale;
@@ -360,15 +467,17 @@ export function detonateShell(
         });
       }
     }
-    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.15 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'crackle') {
     // Primary stars + secondary crossette/crackle bursts
     const mainCount = Math.round(95 * scale);
+    const trailStride = Math.max(6, Math.floor(mainCount / 14));
     for (let i = 0; i < mainCount; i++) {
       randomSphereDir(dir);
       const speed = (18 + Math.random() * 5) * scale;
+      const life = 1.35 + Math.random() * 0.4;
       pool.spawn({
         x: origin.x,
         y: origin.y,
@@ -382,7 +491,7 @@ export function detonateShell(
         r2: a.r,
         g2: a.g,
         b2: a.b,
-        life: 1.35 + Math.random() * 0.4,
+        life,
         size: 2.0 * scale,
         drag: 1.5,
         gravityScale: 0.6,
@@ -391,6 +500,25 @@ export function detonateShell(
         trailSize: 0.8 * scale,
         trailLife: 0.28,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: dir.x * speed,
+          vy: dir.y * speed,
+          vz: dir.z * speed,
+          burnDuration: life * 0.85,
+          lingerLife: 4.8 + Math.random() * 1.6,
+          startWidth: 0.24 * scale,
+          endWidth: 1.45 * scale,
+          drag: 1.5,
+          gravityScale: 0.6,
+          maxAlpha: 0.16,
+          tint: a.clone(),
+        });
+      }
     }
 
     const subCount = Math.round(14 * scale);
@@ -408,11 +536,12 @@ export function detonateShell(
         color: i % 2 === 0 ? a.clone() : s.clone(),
       });
     }
-    return { lightColor: a.clone(), lightIntensity: 1.35 * scale, hasCrackle: true, secondarySeeds };
+    return { lightColor: a.clone(), lightIntensity: 1.35 * scale, hasCrackle: true, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'heart') {
     const count = Math.round(150 * scale);
+    const trailStride = Math.max(8, Math.floor(count / 16));
     const yaw = (Math.random() - 0.5) * 0.45;
     const cosY = Math.cos(yaw);
     const sinY = Math.sin(yaw);
@@ -426,6 +555,7 @@ export function detonateShell(
       const k = 1.15 * scale;
       const rx = (hx * cosY - hz * sinY) * k;
       const rz = (hx * sinY + hz * cosY) * k;
+      const life = 2.15 + Math.random() * 0.4;
 
       pool.spawn({
         x: origin.x,
@@ -440,7 +570,7 @@ export function detonateShell(
         r2: s.r,
         g2: s.g,
         b2: s.b,
-        life: 2.15 + Math.random() * 0.4,
+        life,
         size: 2.35 * scale,
         drag: 1.48,
         gravityScale: 0.35,
@@ -449,8 +579,27 @@ export function detonateShell(
         trailSize: 0.9 * scale,
         trailLife: 0.3,
       });
+
+      if (i % trailStride === 0) {
+        trailSeeds.push({
+          x: origin.x,
+          y: origin.y,
+          z: origin.z,
+          vx: rx,
+          vy: hy * k,
+          vz: rz,
+          burnDuration: life * 0.85,
+          lingerLife: 5.0 + Math.random() * 1.5,
+          startWidth: 0.24 * scale,
+          endWidth: 1.4 * scale,
+          drag: 1.48,
+          gravityScale: 0.35,
+          maxAlpha: 0.15,
+          tint: p.clone(),
+        });
+      }
     }
-    return { lightColor: p.clone(), lightIntensity: 1.2 * scale, hasCrackle: false, secondarySeeds };
+    return { lightColor: p.clone(), lightIntensity: 1.2 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
   }
 
   if (kind === 'text2027') {
@@ -538,6 +687,7 @@ export function detonateShell(
       lightIntensity: 1.75 * scale,
       hasCrackle: true,
       secondarySeeds,
+      trailSeeds,
     };
   }
 
@@ -565,7 +715,7 @@ export function detonateShell(
       twinkle: 0.7,
     });
   }
-  return { lightColor: p.clone(), lightIntensity: 0.65 * scale, hasCrackle: false, secondarySeeds };
+  return { lightColor: p.clone(), lightIntensity: 0.65 * scale, hasCrackle: false, secondarySeeds, trailSeeds };
 }
 
 /**
@@ -585,6 +735,7 @@ export function eruptMine(
   const s = theme.secondary;
   const a = theme.accent;
   const secondarySeeds: SecondaryBurstSeed[] = [];
+  const trailSeeds: SmokeTrailSeed[] = [];
 
   // Hot glowing mortar-mouth muzzle burst
   for (let i = 0; i < 14; i++) {
@@ -612,6 +763,7 @@ export function eruptMine(
 
   // Towering upward conical plume of vivid trailing stars
   const starCount = Math.round(88 * scale);
+  const trailStride = Math.max(5, Math.floor(starCount / 14));
   for (let i = 0; i < starCount; i++) {
     // Concentrate slightly denser toward center of cone, fanning outward gracefully
     const coneAngle = Math.pow(Math.random(), 0.72) * 0.36;
@@ -625,6 +777,7 @@ export function eruptMine(
     const isAccent = Math.random() < 0.26;
     const c1 = isAccent ? a : p;
     const c2 = isAccent ? p : s;
+    const life = 1.25 + Math.random() * 0.75;
 
     pool.spawn({
       x: origin.x + (Math.random() - 0.5) * 1.1,
@@ -639,7 +792,7 @@ export function eruptMine(
       r2: c2.r,
       g2: c2.g,
       b2: c2.b,
-      life: 1.25 + Math.random() * 0.75,
+      life,
       size: (1.55 + Math.random() * 0.65) * scale,
       drag: 1.12,
       gravityScale: 0.85,
@@ -648,6 +801,25 @@ export function eruptMine(
       trailSize: 0.85 * scale,
       trailLife: 0.34,
     });
+
+    if (i % trailStride === 0) {
+      trailSeeds.push({
+        x: origin.x + (Math.random() - 0.5) * 0.8,
+        y: origin.y + 0.35,
+        z: origin.z + (Math.random() - 0.5) * 0.8,
+        vx: dirX * speed,
+        vy: dirY * speed,
+        vz: dirZ * speed,
+        burnDuration: life * 0.85,
+        lingerLife: 4.8 + Math.random() * 1.6,
+        startWidth: 0.28 * scale,
+        endWidth: 1.55 * scale,
+        drag: 1.12,
+        gravityScale: 0.85,
+        maxAlpha: 0.17,
+        tint: c1.clone(),
+      });
+    }
   }
 
   // Optional titanium crackle pops crowning the upper tips of the mine plume
@@ -675,5 +847,6 @@ export function eruptMine(
     lightIntensity: 1.35 * scale,
     hasCrackle: withCrackle,
     secondarySeeds,
+    trailSeeds,
   };
 }

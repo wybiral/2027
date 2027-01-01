@@ -97,6 +97,7 @@ function bootstrap(): void {
     },
     onSmokeChange: (intensity) => {
       fireworks.smoke.setIntensity(intensity);
+      fireworks.smokeTrails.setIntensity(intensity);
     },
   });
 
