@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SoundEngine } from '../audio/soundEngine';
+import { BurstAcousticStyle, SoundEngine } from '../audio/soundEngine';
 import { BargeSpec, LakeReflectionLight, MAX_REFLECTION_LIGHTS } from '../scene/water';
 import { FireworkParticlePool } from './particlePool';
 import { ColorTheme, detonateShell, PALETTES, SecondaryBurstSeed, ShellKind } from './shellTypes';
@@ -112,7 +112,7 @@ export class FireworkManager {
 
     // Brief muzzle flash at the barge mortar
     this.spawnBurstLight(startPos, PALETTES.champagne.primary, 0.45, 0.25);
-    this.sound.playLaunch(startPos, req.kind === 'comet' ? 0.65 : 0.95);
+    this.sound.playLaunch(startPos, req.kind === 'comet' ? 0.72 : 0.95, req.kind === 'comet');
   }
 
   public update(dt: number, elapsed: number): LakeReflectionLight[] {
@@ -165,7 +165,13 @@ export class FireworkManager {
         );
 
         if (r.kind !== 'comet') {
-          this.sound.playBurst(r.pos, Math.min(1.4, 0.75 + r.scale * 0.35), result.hasCrackle);
+          let acousticStyle: BurstAcousticStyle = 'heavy';
+          if (r.kind === 'text2027') acousticStyle = 'finale';
+          else if (result.hasCrackle || r.kind === 'crackle') acousticStyle = 'crackle';
+          else if (r.kind === 'willow' || r.kind === 'palm') acousticStyle = 'willow';
+          else if (r.kind === 'ring' || r.kind === 'heart') acousticStyle = 'crisp';
+
+          this.sound.playBurst(r.pos, Math.min(1.4, 0.75 + r.scale * 0.35), acousticStyle);
         }
 
         for (const seed of result.secondarySeeds) {
