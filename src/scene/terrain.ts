@@ -93,14 +93,16 @@ export function getTerrainHeight(x: number, z: number): number {
     (fbm2D(x * 0.0085, z * 0.0085, 4, 2.05, 0.5, 2027) * 0.5 + 0.5) * 20.0 +
     fbm2D(x * 0.022, z * 0.022, 3, 2.0, 0.45, 3133) * 3.2;
 
-  // Dramatic distant alpine ridges & peaks
+  // Dramatic distant alpine ridges & peaks with fine granite crags along the skyline
   const outerDist = Math.hypot(x / 155, (z + 15) / 150);
   const northWeight = smoothstep(20, -140, z) * 0.65 + 0.35;
   const mountainMask = smoothstep(0.88, 1.42, outerDist);
+  const cragMask = smoothstep(0.95, 1.38, outerDist);
+  const primaryRidge = ridged2D(x * 0.0075, z * 0.0075, 4, 2.15, 0.52, 7777);
+  const secondaryCrags = ridged2D(x * 0.024, z * 0.024, 3, 2.1, 0.5, 4321);
   const peaks =
-    mountainMask *
-    (36 + 58 * northWeight) *
-    ridged2D(x * 0.0075, z * 0.0075, 4, 2.15, 0.52, 7777);
+    mountainMask * (36 + 58 * northWeight) * primaryRidge +
+    cragMask * (5.5 + 8.5 * northWeight) * (secondaryCrags - 0.35);
 
   // Subtle scenic overlooks on east ridge & southwest bluff
   const eastRidgeBoost =
@@ -180,65 +182,20 @@ export function createTerrain(): TerrainBuildResult {
   const group = new THREE.Group();
   group.name = 'WalkableTerrain';
 
-  // 1. Displaced mountain valley mesh with altitude + slope vertex colors
-  const segments = 240;
+  // 1. High-resolution displaced mountain valley mesh with world-space triplanar rock & snowcap PBR shader
+  const segments = 280;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segments, segments);
   geo.rotateX(-Math.PI / 2);
 
   const pos = geo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-
-  const cLakeBed = new THREE.Color('#09111c');
-  const cShore = new THREE.Color('#272b34');
-  const cMeadow = new THREE.Color('#182822');
-  const cPineSlope = new THREE.Color('#14201f');
-  const cRock = new THREE.Color('#2c3240');
-  const cSnow = new THREE.Color('#8c9cb8');
-  const tempColor = new THREE.Color();
-
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const y = getTerrainHeight(x, z);
-    pos.setY(i, y);
-
-    const slope = getTerrainSlope(x, z);
-    const detail = fbm2D(x * 0.05, z * 0.05, 2, 2.0, 0.5, 505) * 0.5 + 0.5;
-
-    if (y < 0.0) {
-      tempColor.copy(cLakeBed);
-    } else if (y < 2.2) {
-      tempColor.copy(cShore).lerp(cMeadow, smoothstep(0.3, 2.2, y));
-    } else if (y < 22.0) {
-      tempColor.copy(cMeadow).lerp(cPineSlope, smoothstep(4.0, 18.0, y));
-      if (slope > 0.42) {
-        tempColor.lerp(cRock, smoothstep(0.42, 0.85, slope));
-      }
-    } else {
-      tempColor.copy(cRock);
-      const snowLine = 26.0 + detail * 8.0 + slope * 14.0;
-      if (y > snowLine) {
-        tempColor.lerp(cSnow, smoothstep(snowLine, snowLine + 14.0, y));
-      }
-    }
-
-    // Subtle ground tone variation
-    tempColor.multiplyScalar(0.86 + detail * 0.28);
-
-    colors[i * 3] = tempColor.r;
-    colors[i * 3 + 1] = tempColor.g;
-    colors[i * 3 + 2] = tempColor.b;
+    pos.setY(i, getTerrainHeight(x, z));
   }
-
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
 
-  const terrainMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.92,
-    metalness: 0.04,
-    flatShading: false,
-  });
+  const terrainMat = createAlpineTerrainMaterial();
 
   const terrainMesh = new THREE.Mesh(geo, terrainMat);
   terrainMesh.receiveShadow = false;
@@ -389,9 +346,9 @@ function buildPineForest(): THREE.Group {
   upperConeGeo.translate(0, 6.2, 0);
 
   const foliageMat = new THREE.MeshStandardMaterial({
-    color: '#142620',
-    roughness: 0.9,
-    metalness: 0.03,
+    color: '#ffffff',
+    roughness: 0.92,
+    metalness: 0.02,
   });
 
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
@@ -400,6 +357,7 @@ function buildPineForest(): THREE.Group {
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  const frostTint = new THREE.Color('#6f829c');
 
   for (let i = 0; i < count; i++) {
     const t = treeSpots[i];
@@ -412,10 +370,17 @@ function buildPineForest(): THREE.Group {
     lowerCones.setMatrixAt(i, dummy.matrix);
     upperCones.setMatrixAt(i, dummy.matrix);
 
-    const shade = 0.78 + ((i * 37) % 100) * 0.004;
-    color.setRGB(0.08 * shade, 0.17 * shade, 0.14 * shade);
+    // Deep nocturnal alpine spruce with subtle frost dusting on higher-elevation tree crowns
+    const shade = 0.72 + ((i * 37) % 100) * 0.0045;
+    color.setRGB(0.024 * shade, 0.058 * shade, 0.048 * shade);
     lowerCones.setColorAt(i, color);
-    upperCones.setColorAt(i, color.clone().multiplyScalar(1.12));
+
+    const upperColor = color.clone().multiplyScalar(1.12);
+    const frostAmount = smoothstep(12.0, 24.0, t.y) * 0.34;
+    if (frostAmount > 0.01) {
+      upperColor.lerp(frostTint, frostAmount);
+    }
+    upperCones.setColorAt(i, upperColor);
   }
 
   trunks.instanceMatrix.needsUpdate = true;
@@ -592,4 +557,211 @@ export function clampToValley(x: number, z: number): [number, number] {
 
 export function clampPitch(pitch: number): number {
   return clamp(pitch, -Math.PI * 0.44, Math.PI * 0.48);
+}
+
+/**
+ * World-space triplanar alpine PBR material extending Three.js MeshStandardMaterial:
+ *  - Per-pixel granite strata, rocky cliff fractures, scree talus & nocturnal forest floor
+ *  - Physically grounded winter snowcaps clinging to ledges, gullies & crests while sheer
+ *    granite ribs pierce through on steep slopes
+ *  - Screen-space derivative micro-bump normals so moonlight & dynamic firework bursts rake
+ *    across jagged 3D rock facets and snowdrifts in real time
+ */
+function createAlpineTerrainMaterial(): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    roughness: 0.9,
+    metalness: 0.03,
+  });
+
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTerrainWorldPos;
+        varying vec3 vTerrainWorldNormal;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vTerrainWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTerrainWorldPos;
+        varying vec3 vTerrainWorldNormal;
+
+        float tHash21(vec2 p) {
+          p = fract(p * vec2(127.1, 311.7));
+          p += dot(p, p + 34.53);
+          return fract(p.x * p.y);
+        }
+
+        float tNoise2(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(tHash21(i), tHash21(i + vec2(1.0, 0.0)), u.x),
+            mix(tHash21(i + vec2(0.0, 1.0)), tHash21(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+
+        float tFbm(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            v += a * tNoise2(p);
+            p = m * p * 2.07 + vec2(11.3, 27.9);
+            a *= 0.5;
+          }
+          return v;
+        }
+
+        float tRidged(vec2 p) {
+          float v = 0.0;
+          float a = 0.5;
+          mat2 m = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 4; i++) {
+            float n = 1.0 - abs(tNoise2(p) * 2.0 - 1.0);
+            v += a * n * n;
+            p = m * p * 2.12 + vec2(19.7, 7.3);
+            a *= 0.52;
+          }
+          return v;
+        }
+
+        // Seamless triplanar sample so vertical alpine cliff faces never stretch
+        float triplanarRidged(vec3 p, vec3 wN, float scale) {
+          vec3 w = pow(abs(wN), vec3(4.0));
+          w /= max(w.x + w.y + w.z, 0.0001);
+          float rx = tRidged(p.zy * scale);
+          float ry = tRidged(p.xz * scale);
+          float rz = tRidged(p.xy * scale);
+          return rx * w.x + ry * w.y + rz * w.z;
+        }
+
+        float triplanarFbm(vec3 p, vec3 wN, float scale) {
+          vec3 w = pow(abs(wN), vec3(4.0));
+          w /= max(w.x + w.y + w.z, 0.0001);
+          float fx = tFbm(p.zy * scale);
+          float fy = tFbm(p.xz * scale);
+          float fz = tFbm(p.xy * scale);
+          return fx * w.x + fy * w.y + fz * w.z;
+        }`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 tPos = vTerrainWorldPos;
+        vec3 tWN = normalize(vTerrainWorldNormal);
+        float tAlt = tPos.y;
+        float tFlatness = clamp(tWN.y, 0.0, 1.0);
+
+        // Multi-scale alpine geology: broad rock mass, fractured crags, organic warped ledges & fine grain
+        float macroVar = tFbm(tPos.xz * 0.018);
+        float gullyVar = tRidged(tPos.xz * 0.038 + vec2(4.2, -7.1));
+        float rockCrag = triplanarRidged(tPos, tWN, 0.095);
+        float fineCrag = triplanarRidged(tPos + vec3(13.0, 7.0, 5.0), tWN, 0.30);
+        float microGrain = triplanarFbm(tPos, tWN, 0.75);
+
+        // Organic, heavily warped geological rock strata (subtle ledges without regular stripes)
+        float strataWarp = tFbm(tPos.xz * 0.045) * 6.5 + rockCrag * 3.2;
+        float strata = sin(tPos.y * 0.42 + strataWarp) * 0.5 + 0.5;
+        strata = smoothstep(0.25, 0.85, strata) * (0.45 + 0.55 * fineCrag);
+
+        // Realistic nocturnal alpine granite & slate palette
+        vec3 darkGranite = vec3(0.046, 0.054, 0.074);
+        vec3 slateRock = vec3(0.105, 0.120, 0.152);
+        vec3 paleLedge = vec3(0.195, 0.212, 0.248);
+        vec3 rockCol = mix(darkGranite, slateRock, smoothstep(0.24, 0.78, rockCrag));
+        rockCol = mix(rockCol, paleLedge, strata * 0.34);
+        rockCol *= 0.74 + microGrain * 0.46;
+
+        // Shoreline wet slate cobbles & deep nocturnal alpine pine-forest floor
+        vec3 lakeBedCol = vec3(0.018, 0.030, 0.050);
+        vec3 wetShoreCol = vec3(0.064, 0.072, 0.090) * (0.76 + fineCrag * 0.44);
+        vec3 forestFloorCol = mix(vec3(0.020, 0.036, 0.030), vec3(0.038, 0.054, 0.044), macroVar);
+        forestFloorCol *= 0.74 + microGrain * 0.46;
+
+        // Altitude & slope biome blending (lakebed -> damp shoreline -> dark alpine forest -> rocky timberline)
+        vec3 baseGround = lakeBedCol;
+        float shoreBlend = smoothstep(-0.35, 0.45, tAlt);
+        baseGround = mix(baseGround, wetShoreCol, shoreBlend);
+
+        float meadowBlend = smoothstep(0.9, 3.4, tAlt) * smoothstep(0.62, 0.86, tFlatness);
+        baseGround = mix(baseGround, forestFloorCol, meadowBlend);
+
+        // Steep slopes & high altitudes expose jagged granite rock
+        float rockExposure = max(
+          smoothstep(0.84, 0.54, tFlatness),
+          smoothstep(14.5, 25.0, tAlt + (macroVar - 0.5) * 8.0)
+        );
+        vec3 surfaceCol = mix(baseGround, rockCol, rockExposure);
+
+        // Physically grounded winter alpine snowcaps, ridges & jagged couloir chutes:
+        //  - Snow clings to high crests, benches & diagonal rocky gullies/couloirs
+        //  - Sheer vertical granite ribs pierce dramatically through the snowpack
+        float snowLine = 19.5 + (macroVar - 0.5) * 11.5;
+        float altSnow = smoothstep(snowLine - 4.5, snowLine + 13.5, tAlt);
+        float gullyCatch = (1.0 - gullyVar) * 0.24 + (1.0 - rockCrag) * 0.26 + strata * 0.09 + (microGrain - 0.5) * 0.14;
+        float snowHold = smoothstep(0.43, 0.75, tFlatness + gullyCatch * altSnow);
+        float snowMask = clamp(altSnow * snowHold, 0.0, 1.0);
+
+        // Subtle wind-swept frost dusting in upper timberline clearings (13m..21m)
+        float frostDust = smoothstep(12.5, 21.0, tAlt) * smoothstep(0.72, 0.92, tFlatness) * smoothstep(0.45, 0.82, microGrain) * 0.32;
+        snowMask = clamp(max(snowMask, frostDust), 0.0, 1.0);
+
+        // Crisp winter alpine snowpack (cool shadow-blue crevices + clean ivory-blue sunlit crust)
+        vec3 snowShadow = vec3(0.36, 0.44, 0.58);
+        vec3 snowCrust = vec3(0.68, 0.74, 0.84);
+        float snowDriftDetail = tFbm(tPos.xz * 0.16 + vec2(3.1, -4.7));
+        vec3 snowCol = mix(snowShadow, snowCrust, 0.45 + 0.55 * snowDriftDetail);
+
+        surfaceCol = mix(surfaceCol, snowCol, snowMask);
+        diffuseColor.rgb = surfaceCol;
+
+        // Composite world-space micro-relief height for screen-space derivative rock/snow bump normals
+        float rockRelief = rockCrag * 0.55 + fineCrag * 0.30 + strata * 0.22 + microGrain * 0.12;
+        float snowRelief = snowDriftDetail * 0.35 + microGrain * 0.12;
+        float terrainMicroHeight = mix(rockRelief, snowRelief, snowMask * 0.82);
+        float terrainBumpStrength = mix(1.55, 0.42, snowMask) * smoothstep(0.0, 1.5, tAlt + 0.5);
+        float terrainRoughness = mix(
+          mix(0.62, 0.93, smoothstep(0.3, 2.4, tAlt)),
+          mix(0.91, 0.66, snowMask),
+          max(rockExposure, snowMask)
+        );`
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = terrainRoughness;`
+      )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        // Mikkelsen screen-space derivative bump mapping for razor-sharp craggy granite & snowdrifts
+        vec3 tDpx = dFdx(vTerrainWorldPos);
+        vec3 tDpy = dFdy(vTerrainWorldPos);
+        float tDhx = dFdx(terrainMicroHeight);
+        float tDhy = dFdy(terrainMicroHeight);
+        vec3 tR1 = cross(tDpy, tWN);
+        vec3 tR2 = cross(tWN, tDpx);
+        float tDet = dot(tDpx, tR1);
+        if (abs(tDet) > 1e-6) {
+          vec3 tGrad = sign(tDet) * (tDhx * tR1 + tDhy * tR2);
+          vec3 bumpedWN = normalize(abs(tDet) * tWN - tGrad * terrainBumpStrength);
+          normal = normalize((viewMatrix * vec4(bumpedWN, 0.0)).xyz);
+        }`
+      );
+  };
+
+  return mat;
 }
