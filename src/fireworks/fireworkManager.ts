@@ -153,7 +153,7 @@ export class FireworkManager {
       smokeAccum: 0,
     });
 
-    // Continuous curving smoke ribbon tracing the ascending rocket/comet arc
+    // Continuous billowing cloudy smoke trail tracing the ascending rocket/comet arc
     this.smokeTrails.spawn({
       x: startPos.x,
       y: startPos.y,
@@ -162,12 +162,12 @@ export class FireworkManager {
       vy,
       vz,
       burnDuration: fuse,
-      lingerLife: req.kind === 'comet' ? 5.6 : 4.8,
-      startWidth: req.kind === 'comet' ? 0.38 : 0.28,
-      endWidth: req.kind === 'comet' ? 1.65 : 1.35,
+      lingerLife: req.kind === 'comet' ? 6.0 : 5.2,
+      startWidth: req.kind === 'comet' ? 0.82 : 0.62,
+      endWidth: req.kind === 'comet' ? 4.4 : 3.6,
       drag: 0.0,
       gravityScale: 1.0,
-      maxAlpha: req.kind === 'comet' ? 0.2 : 0.16,
+      maxAlpha: req.kind === 'comet' ? 0.26 : 0.21,
       tint: req.kind === 'comet' ? theme.primary : PALETTES.champagne.primary,
     });
 

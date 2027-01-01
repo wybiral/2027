@@ -24,6 +24,7 @@ const trailVertexShader = /* glsl */ `
   attribute float aWidth;
   attribute float aAlpha;
   attribute float aAlong;
+  attribute float aAgeFrac;
   attribute float aSeed;
   attribute vec3 aTint;
   attribute float aSelfGlow;
@@ -35,19 +36,23 @@ const trailVertexShader = /* glsl */ `
   varying float vSide;
   varying float vAlpha;
   varying float vAlong;
+  varying float vAgeFrac;
   varying float vSeed;
   varying vec3 vLitColor;
+  varying vec3 vLitDirView;
   varying float vLitStrength;
 
   void main() {
     vSide = aSide;
     vAlpha = aAlpha;
     vAlong = aAlong;
+    vAgeFrac = aAgeFrac;
     vSeed = aSeed;
 
     if (aAlpha <= 0.002) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vLitColor = vec3(0.0);
+      vLitDirView = vec3(0.0, 0.0, 1.0);
       vLitStrength = 0.0;
       return;
     }
@@ -65,39 +70,43 @@ const trailVertexShader = /* glsl */ `
 
     vec3 displaced = worldCenter + sideDir * (aSide * aWidth);
 
-    // Faint cool moonlit scatter so unlit trails read as ghostly filaments
-    vec3 accumLight = vec3(0.065, 0.088, 0.145);
+    // Faint cool moonlit scatter so unlit clouds blend softly into the dark night sky
+    vec3 accumLight = vec3(0.058, 0.078, 0.132);
+    vec3 weightedDir = vec3(0.0, 0.35, 0.65);
     float totalEnergy = 0.0;
 
     if (aSelfGlow > 0.001) {
-      accumLight += aTint * aSelfGlow * 0.22;
-      totalEnergy += aSelfGlow * 0.5;
+      accumLight += aTint * aSelfGlow * 0.23;
+      totalEnergy += aSelfGlow * 0.55;
     }
 
-    // Real-time colored illumination from up to 10 active firework bursts
+    // Real-time colored scattering from up to 10 active firework & starmine bursts
     for (int i = 0; i < ${MAX_REFLECTION_LIGHTS}; i++) {
       float intensity = uLightIntensity[i];
       if (intensity <= 0.005) continue;
 
       vec3 toLight = uLightPos[i] - worldCenter;
       float d2 = dot(toLight, toLight);
-      float atten = 1.0 / (1.0 + d2 * 0.0015);
+      float atten = 1.0 / (1.0 + d2 * 0.00135);
       float energy = intensity * atten;
 
       if (energy > 0.004) {
-        accumLight += uLightColor[i] * energy * 0.44;
+        accumLight += uLightColor[i] * energy * 0.45;
+        vec3 dirView = normalize((viewMatrix * vec4(toLight, 0.0)).xyz);
+        weightedDir += dirView * energy;
         totalEnergy += energy;
       }
     }
 
-    // Strictly cap below NaturalBloomPass threshold (0.26) so smoke tendrils stay delicate, never foggy
+    // Keep peak RGB strictly below NaturalBloomPass threshold (0.26) so smoke stays cloudy, never blooming
     float peak = max(accumLight.r, max(accumLight.g, accumLight.b));
-    if (peak > 0.235) {
-      accumLight *= 0.235 / peak;
+    if (peak > 0.238) {
+      accumLight *= 0.238 / peak;
     }
 
     vLitColor = accumLight;
-    vLitStrength = clamp(totalEnergy, 0.0, 1.5);
+    vLitDirView = normalize(weightedDir);
+    vLitStrength = clamp(totalEnergy, 0.0, 1.6);
 
     gl_Position = projectionMatrix * viewMatrix * vec4(displaced, 1.0);
   }
@@ -106,23 +115,18 @@ const trailVertexShader = /* glsl */ `
 const trailFragmentShader = /* glsl */ `
   precision mediump float;
 
+  uniform sampler2D uCloudTex;
   uniform float uTime;
   uniform float uSmokeIntensity;
 
   varying float vSide;
   varying float vAlpha;
   varying float vAlong;
+  varying float vAgeFrac;
   varying float vSeed;
   varying vec3 vLitColor;
+  varying vec3 vLitDirView;
   varying float vLitStrength;
-
-  // Lightweight procedural wispy filament modulation along the ribbon
-  float wispNoise(vec2 p) {
-    float n1 = sin(p.x * 3.1 + sin(p.y * 2.3)) * 0.5 + 0.5;
-    float n2 = cos(p.x * 7.4 - p.y * 5.2 + 1.3) * 0.5 + 0.5;
-    float n3 = sin(p.x * 13.0 + p.y * 9.5) * 0.5 + 0.5;
-    return n1 * 0.52 + n2 * 0.33 + n3 * 0.15;
-  }
 
   void main() {
     if (vAlpha <= 0.003 || uSmokeIntensity <= 0.001) discard;
@@ -130,30 +134,150 @@ const trailFragmentShader = /* glsl */ `
     float absSide = abs(vSide);
     if (absSide >= 1.0) discard;
 
-    // Silky Gaussian cross-section tapering smoothly to exact 0.0 at ribbon edges
-    float across = exp(-absSide * absSide * 3.6) * smoothstep(1.0, 0.12, absSide);
+    // 1. Domain-warped tileable billowy fBm sampling (completely breaks up straight edges!)
+    vec2 baseUv = vec2(
+      vAlong * 2.15 + vSeed * 0.37 - uTime * 0.045,
+      vSide * 0.46 + 0.5 + vSeed * 0.19 + uTime * 0.02
+    );
 
-    // Taper smoothly at the head and tail ends of the ribbon
-    float endTaper = smoothstep(0.0, 0.12, vAlong) * smoothstep(1.0, 0.82, vAlong);
+    vec3 warpSample = texture2D(uCloudTex, baseUv * 0.65 + vec2(uTime * 0.018, -uTime * 0.012)).rgb;
+    float warpAmt = mix(0.11, 0.28, vAgeFrac);
+    vec2 warpedUv = baseUv + (warpSample.rg - 0.5) * warpAmt;
 
-    // Organic wispy smoke breakup drifting slowly along the filament
-    float wisp = wispNoise(vec2(vAlong * 5.5 + vSeed * 11.0 - uTime * 0.25, vSide * 1.9 + vSeed * 3.7));
-    float filament = mix(0.48, 1.15, wisp);
+    // Layer coarse cumulus billows (R) with finer turbulent eddies (G) at offset scroll
+    vec3 c1 = texture2D(uCloudTex, warpedUv).rgb;
+    vec3 c2 = texture2D(uCloudTex, warpedUv * 1.95 + vec2(0.41, -uTime * 0.035)).rgb;
 
-    // Subtle when unlit, emerging clearly whenever nearby bursts illuminate the lingering tendrils
-    float lightVis = mix(0.36, 1.0, clamp(vLitStrength * 0.85, 0.0, 1.0));
-    float finalAlpha = clamp(vAlpha * across * endTaper * filament * lightVis * uSmokeIntensity, 0.0, 0.25);
+    float billow = c1.r * 0.62 + c2.g * 0.38;
+
+    // 2. Noise-perturbed radial silhouette so edges bulge & pinch into cottony smoke puffs
+    float edgePerturb = (c1.b - 0.5) * mix(0.32, 0.62, vAgeFrac);
+    float distortedSide = absSide + edgePerturb;
+    float across = smoothstep(0.96, 0.12, distortedSide);
+    across = pow(across, 1.35);
+
+    // Soft longitudinal fade at head and tail ends
+    float endTaper = smoothstep(0.0, 0.15, vAlong) * smoothstep(1.0, 0.78, vAlong);
+
+    // 3. Age-driven cloud diffusion & wispy breakup:
+    // Fresh trail is moderately cohesive; older trail erodes into patchy, diffuse drifting cloudlets
+    float erodeLow = mix(0.14, 0.44, pow(vAgeFrac, 0.85));
+    float erodeHigh = erodeLow + 0.48;
+    float cloudMask = smoothstep(erodeLow, erodeHigh, billow * across);
+
+    float density = cloudMask * endTaper;
+    if (density <= 0.005) discard;
+
+    // 4. Cloudy bumpy micro-shading so individual billows catch side-light from nearby explosions
+    float bumpX = (c1.r - c2.r) * 1.4;
+    float bumpY = (c1.g - c2.g) * 1.4;
+    vec3 cloudN = normalize(vec3(vSide * 0.85 + bumpX, bumpY, 0.78));
+    float wrapLight = 0.56 + 0.44 * max(dot(cloudN, normalize(vLitDirView)), 0.0);
+
+    // Subtle when unlit, emerging softly as nearby firework bursts illuminate the cloud trail
+    float lightVis = mix(0.32, 1.0, clamp(vLitStrength * 0.88, 0.0, 1.0));
+    float finalAlpha = clamp(vAlpha * density * lightVis * uSmokeIntensity, 0.0, 0.24);
 
     if (finalAlpha <= 0.003) discard;
-    gl_FragColor = vec4(vLitColor, finalAlpha);
+    gl_FragColor = vec4(vLitColor * wrapLight, finalAlpha);
   }
 `;
 
 const NODES_PER_TRAIL = 12;
 
+// Seamless periodic 2D hash & value noise for truly tileable cloud textures (zero UV seams!)
+function periodicHash(ix: number, iy: number, period: number, seed: number): number {
+  const wx = ((ix % period) + period) % period;
+  const wy = ((iy % period) + period) % period;
+  let h = (wx * 374761393 + wy * 668265263 + seed * 1442695041) | 0;
+  h = ((h ^ (h >> 13)) * 1274126177) | 0;
+  h = h ^ (h >> 16);
+  return (h >>> 0) / 4294967295;
+}
+
+function periodicNoise(u: number, v: number, freq: number, seed: number): number {
+  const x = u * freq;
+  const y = v * freq;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+
+  const n00 = periodicHash(ix, iy, freq, seed);
+  const n10 = periodicHash(ix + 1, iy, freq, seed);
+  const n01 = periodicHash(ix, iy + 1, freq, seed);
+  const n11 = periodicHash(ix + 1, iy + 1, freq, seed);
+
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function periodicBillowFbm(u: number, v: number, baseFreq: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let freq = baseFreq;
+  for (let i = 0; i < octaves; i++) {
+    const n = periodicNoise(u, v, freq, seed + i * 79);
+    // Inverted abs ridges create fluffy cumulus/cottony smoke billows rather than flat sine noise
+    const billow = 1.0 - Math.abs(n * 2.0 - 1.0);
+    sum += amp * (billow * 0.65 + n * 0.35);
+    norm += amp;
+    freq *= 2;
+    amp *= 0.52;
+  }
+  return sum / norm;
+}
+
+/**
+ * Generates a seamless 256x256 tileable multi-channel billowy cloud texture:
+ *  - R: coarse cottony cumulus billows
+ *  - G: finer turbulent smoke eddies
+ *  - B: medium edge-perturbation cloud noise
+ */
+function createSeamlessCloudTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    for (let y = 0; y < size; y++) {
+      const v = y / size;
+      for (let x = 0; x < size; x++) {
+        const u = x / size;
+        const r = periodicBillowFbm(u, v, 4, 4, 101);
+        const g = periodicBillowFbm(u, v, 8, 4, 409);
+        const b = periodicBillowFbm(u, v, 6, 3, 823);
+
+        const idx = (y * size + x) * 4;
+        data[idx] = Math.max(0, Math.min(255, Math.round(r * 255)));
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+        data[idx + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface TrailRecord {
   active: boolean;
-  // Head physics while star/rocket is still burning & laying down the trail
   headX: number;
   headY: number;
   headZ: number;
@@ -175,17 +299,20 @@ interface TrailRecord {
   sampleInterval: number;
   sampleAccum: number;
   nodeCount: number;
-  // Per-node spine storage (world coords + individual age so older segments widen & curl more)
   nx: Float32Array;
   ny: Float32Array;
   nz: Float32Array;
   nodeAge: Float32Array;
+  nodeDriftX: Float32Array;
+  nodeDriftY: Float32Array;
+  nodeDriftZ: Float32Array;
 }
 
 /**
- * Single-draw-call GPU 3D ribbon pool that traces the exact ballistic arcs of
- * bursting firework stars, rockets, palms, rings, willows, and starmines—leaving
- * delicate lingering smoke tendrils that curl in the wind and catch nearby burst light.
+ * Single-draw-call GPU 3D cloudy smoke ribbon pool that traces the ballistic arcs
+ * of bursting firework stars, rockets, palms, rings, willows, and starmines—
+ * expanding into diffuse, billowing, domain-warped cottony smoke clouds that waft
+ * apart in the breeze and catch real-time colored light from active explosions.
  */
 export class SmokeTrailPool {
   public readonly mesh: THREE.Mesh;
@@ -200,6 +327,7 @@ export class SmokeTrailPool {
   private readonly widths: Float32Array;
   private readonly alphas: Float32Array;
   private readonly alongs: Float32Array;
+  private readonly ageFracs: Float32Array;
   private readonly seeds: Float32Array;
   private readonly tints: Float32Array;
   private readonly selfGlows: Float32Array;
@@ -209,6 +337,7 @@ export class SmokeTrailPool {
   private readonly widthAttr: THREE.BufferAttribute;
   private readonly alphaAttr: THREE.BufferAttribute;
   private readonly alongAttr: THREE.BufferAttribute;
+  private readonly ageFracAttr: THREE.BufferAttribute;
   private readonly seedAttr: THREE.BufferAttribute;
   private readonly tintAttr: THREE.BufferAttribute;
   private readonly glowAttr: THREE.BufferAttribute;
@@ -218,6 +347,7 @@ export class SmokeTrailPool {
   private readonly lightIntensities: number[] = [];
 
   private readonly uniforms: {
+    uCloudTex: { value: THREE.Texture };
     uTime: { value: number };
     uSmokeIntensity: { value: number };
     uLightPos: { value: THREE.Vector3[] };
@@ -242,9 +372,9 @@ export class SmokeTrailPool {
         burnAge: 0,
         burnDuration: 1.2,
         lingerLife: 5.5,
-        startWidth: 0.25,
-        endWidth: 1.45,
-        maxAlpha: 0.18,
+        startWidth: 0.55,
+        endWidth: 3.6,
+        maxAlpha: 0.2,
         tintR: 1,
         tintG: 0.9,
         tintB: 0.7,
@@ -256,6 +386,9 @@ export class SmokeTrailPool {
         ny: new Float32Array(NODES_PER_TRAIL),
         nz: new Float32Array(NODES_PER_TRAIL),
         nodeAge: new Float32Array(NODES_PER_TRAIL),
+        nodeDriftX: new Float32Array(NODES_PER_TRAIL),
+        nodeDriftY: new Float32Array(NODES_PER_TRAIL),
+        nodeDriftZ: new Float32Array(NODES_PER_TRAIL),
       });
     }
 
@@ -274,6 +407,7 @@ export class SmokeTrailPool {
     this.widths = new Float32Array(totalVerts);
     this.alphas = new Float32Array(totalVerts);
     this.alongs = new Float32Array(totalVerts);
+    this.ageFracs = new Float32Array(totalVerts);
     this.seeds = new Float32Array(totalVerts);
     this.tints = new Float32Array(totalVerts * 3);
     this.selfGlows = new Float32Array(totalVerts);
@@ -306,6 +440,7 @@ export class SmokeTrailPool {
     this.widthAttr = new THREE.BufferAttribute(this.widths, 1);
     this.alphaAttr = new THREE.BufferAttribute(this.alphas, 1);
     this.alongAttr = new THREE.BufferAttribute(this.alongs, 1);
+    this.ageFracAttr = new THREE.BufferAttribute(this.ageFracs, 1);
     this.seedAttr = new THREE.BufferAttribute(this.seeds, 1);
     this.tintAttr = new THREE.BufferAttribute(this.tints, 3);
     this.glowAttr = new THREE.BufferAttribute(this.selfGlows, 1);
@@ -315,6 +450,7 @@ export class SmokeTrailPool {
     this.widthAttr.setUsage(THREE.DynamicDrawUsage);
     this.alphaAttr.setUsage(THREE.DynamicDrawUsage);
     this.alongAttr.setUsage(THREE.DynamicDrawUsage);
+    this.ageFracAttr.setUsage(THREE.DynamicDrawUsage);
     this.seedAttr.setUsage(THREE.DynamicDrawUsage);
     this.tintAttr.setUsage(THREE.DynamicDrawUsage);
     this.glowAttr.setUsage(THREE.DynamicDrawUsage);
@@ -325,6 +461,7 @@ export class SmokeTrailPool {
     geo.setAttribute('aWidth', this.widthAttr);
     geo.setAttribute('aAlpha', this.alphaAttr);
     geo.setAttribute('aAlong', this.alongAttr);
+    geo.setAttribute('aAgeFrac', this.ageFracAttr);
     geo.setAttribute('aSeed', this.seedAttr);
     geo.setAttribute('aTint', this.tintAttr);
     geo.setAttribute('aSelfGlow', this.glowAttr);
@@ -332,6 +469,7 @@ export class SmokeTrailPool {
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 55, -25), 340);
 
     this.uniforms = {
+      uCloudTex: { value: createSeamlessCloudTexture() },
       uTime: { value: 0 },
       uSmokeIntensity: { value: initialIntensity },
       uLightPos: { value: this.lightPositions },
@@ -352,7 +490,7 @@ export class SmokeTrailPool {
 
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.frustumCulled = false;
-    // Render strictly BEFORE additive sparks (renderOrder 2) so ribbons never dim live bursts
+    // Render strictly BEFORE additive sparks (renderOrder 2) so smoke never dims active bursts
     this.mesh.renderOrder = 1;
   }
 
@@ -396,12 +534,15 @@ export class SmokeTrailPool {
     tr.sampleAccum = 0;
     tr.nodeCount = 2;
 
-    // Seed initial 2 spine nodes at origin so the ribbon starts smoothly immediately
+    // Seed initial spine nodes + per-node organic drift offsets so trails billow irregularly
     for (let n = 0; n < NODES_PER_TRAIL; n++) {
       tr.nx[n] = seed.x;
       tr.ny[n] = seed.y;
       tr.nz[n] = seed.z;
       tr.nodeAge[n] = 0;
+      tr.nodeDriftX[n] = (Math.random() - 0.5) * 1.15;
+      tr.nodeDriftY[n] = (Math.random() - 0.35) * 0.85;
+      tr.nodeDriftZ[n] = (Math.random() - 0.5) * 1.15;
     }
   }
 
@@ -429,7 +570,7 @@ export class SmokeTrailPool {
     const ageSpeed = 1.0 + crowdLoad * 1.05;
 
     const gravity = -9.2;
-    const baseWindX = 1.35 + Math.sin(elapsed * 0.18) * 0.65 + crowdLoad * 0.65;
+    const baseWindX = 1.4 + Math.sin(elapsed * 0.18) * 0.65 + crowdLoad * 0.65;
     const baseWindZ = 0.35 + Math.cos(elapsed * 0.14) * 0.35;
 
     for (let t = 0; t < this.maxTrails; t++) {
@@ -461,7 +602,6 @@ export class SmokeTrailPool {
           tr.nodeCount++;
         }
 
-        // Keep newest tip attached cleanly to the flying star head
         const tipIdx = tr.nodeCount - 1;
         tr.nx[tipIdx] = tr.headX;
         tr.ny[tipIdx] = tr.headY;
@@ -469,27 +609,26 @@ export class SmokeTrailPool {
         tr.nodeAge[tipIdx] = 0;
       }
 
-      // 2. Drift, curl, and age all recorded spine nodes in the mountain night breeze
+      // 2. Drift, billow, and shear recorded spine nodes organically in the mountain breeze
       let anyAlive = false;
       const count = tr.nodeCount;
       for (let n = 0; n < count; n++) {
-        // Don't age the actively burning tip until it freezes into the spine
         const isLiveTip = tr.burnAge < tr.burnDuration && n === count - 1;
         if (!isLiveTip) {
           tr.nodeAge[n] += safeDt * ageSpeed;
           const frac = Math.min(1, tr.nodeAge[n] / tr.lingerLife);
 
-          // Organic wind shear + gentle curling turbulence increasing as the trail ages
           const heightScale = 0.6 + Math.min(1.15, tr.ny[n] / 55);
-          const curlAmp = 0.22 + frac * 0.78;
-          const phase = tr.seed + n * 0.95 + elapsed * 0.62;
-          const curlX = Math.sin(phase) * curlAmp;
-          const curlY = Math.cos(phase * 0.85) * 0.38 * curlAmp + 0.26 * (1 - frac * 0.5);
-          const curlZ = Math.cos(phase * 1.12) * curlAmp;
+          // Spatial wind eddies + per-node irregular billowing break up straight arcs naturally
+          const eddyPhase = tr.ny[n] * 0.12 + tr.nx[n] * 0.08 + elapsed * 0.55;
+          const turbScale = 0.35 + frac * 1.15;
+          const eddyX = Math.sin(eddyPhase) * 0.55 + tr.nodeDriftX[n] * turbScale;
+          const eddyY = Math.cos(eddyPhase * 0.8) * 0.35 + tr.nodeDriftY[n] * 0.65 * turbScale + 0.24 * (1 - frac * 0.5);
+          const eddyZ = Math.cos(eddyPhase * 1.1) * 0.55 + tr.nodeDriftZ[n] * turbScale;
 
-          tr.nx[n] += (baseWindX * heightScale + curlX) * safeDt;
-          tr.ny[n] += curlY * safeDt;
-          tr.nz[n] += (baseWindZ * heightScale + curlZ) * safeDt;
+          tr.nx[n] += (baseWindX * heightScale + eddyX) * safeDt;
+          tr.ny[n] += eddyY * safeDt;
+          tr.nz[n] += (baseWindZ * heightScale + eddyZ) * safeDt;
         }
 
         if (tr.nodeAge[n] < tr.lingerLife) {
@@ -505,7 +644,7 @@ export class SmokeTrailPool {
         continue;
       }
 
-      // 3. Write billboarded ribbon vertices & smooth tangents into GPU buffers
+      // 3. Write billboarded cloudy ribbon vertices into GPU buffers
       const denom = Math.max(1, count - 1);
       for (let n = 0; n < NODES_PER_TRAIL; n++) {
         const clampedN = Math.min(n, count - 1);
@@ -520,14 +659,15 @@ export class SmokeTrailPool {
         const tz = tr.nz[nextN] - tr.nz[prevN];
 
         const nodeFrac = Math.min(1, tr.nodeAge[clampedN] / tr.lingerLife);
-        const fadeIn = Math.min(1, tr.nodeAge[clampedN] / 0.14);
-        const fadeOut = Math.pow(1 - nodeFrac, 1.65);
-        const alpha = n < count ? tr.maxAlpha * (0.25 + 0.75 * fadeIn) * fadeOut : 0;
+        const fadeIn = Math.min(1, tr.nodeAge[clampedN] / 0.16);
+        const fadeOut = Math.pow(1 - nodeFrac, 1.45);
+        const alpha = n < count ? tr.maxAlpha * (0.28 + 0.72 * fadeIn) * fadeOut : 0;
 
-        // Trails start whisper-thin like real star smoke and slowly widen as they diffuse
-        const width = tr.startWidth + (tr.endWidth - tr.startWidth) * Math.pow(nodeFrac, 0.85);
+        // Rapid early puff expansion followed by wide diffuse cloudy drift
+        const growCurve = 1 - Math.pow(1 - nodeFrac, 2.1);
+        const width = tr.startWidth + (tr.endWidth - tr.startWidth) * growCurve;
         const along = clampedN / denom;
-        const selfGlow = Math.exp(-tr.nodeAge[clampedN] * 2.2) * 0.75;
+        const selfGlow = Math.exp(-tr.nodeAge[clampedN] * 2.0) * 0.82;
 
         for (let s = 0; s < 2; s++) {
           const v = baseVert + n * 2 + s;
@@ -543,6 +683,7 @@ export class SmokeTrailPool {
           this.widths[v] = width;
           this.alphas[v] = alpha;
           this.alongs[v] = along;
+          this.ageFracs[v] = nodeFrac;
           this.seeds[v] = tr.seed;
 
           this.tints[v3] = tr.tintR;
@@ -558,6 +699,7 @@ export class SmokeTrailPool {
     this.widthAttr.needsUpdate = true;
     this.alphaAttr.needsUpdate = true;
     this.alongAttr.needsUpdate = true;
+    this.ageFracAttr.needsUpdate = true;
     this.seedAttr.needsUpdate = true;
     this.tintAttr.needsUpdate = true;
     this.glowAttr.needsUpdate = true;
