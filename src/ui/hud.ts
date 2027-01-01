@@ -227,8 +227,39 @@ export function createHud(
   let dismissedPortraitOverlay = false;
   let startOverlay: HTMLElement | null = null;
   let rotateOverlay: HTMLElement | null = null;
+  let overlayPausedShow = false;
+  let wasPlayingBeforePause = true;
+
+  const btnPlay = hudRoot.querySelector('#btn-play') as HTMLButtonElement;
+  const syncPlayButton = () => {
+    btnPlay.textContent = choreographer.isPlaying() ? '⏸ Pause' : '▶ Play';
+  };
+
+  const setSystemPause = (shouldPause: boolean) => {
+    if (shouldPause) {
+      if (!overlayPausedShow) {
+        wasPlayingBeforePause = choreographer.isPlaying();
+        overlayPausedShow = true;
+      }
+      choreographer.setPlaying(false);
+      sound.setSuspended(true);
+      player.setTouchMoveInput(0, 0);
+      syncPlayButton();
+    } else if (overlayPausedShow) {
+      overlayPausedShow = false;
+      if (wasPlayingBeforePause) {
+        choreographer.setPlaying(true);
+      }
+      sound.setSuspended(false);
+      syncPlayButton();
+    }
+  };
 
   if (isMobile) {
+    // Hold show at 0:00 until user taps Start on mobile
+    choreographer.setPlaying(false);
+    syncPlayButton();
+
     startOverlay = document.createElement('div');
     startOverlay.className = 'mobile-overlay mobile-start-overlay';
     startOverlay.innerHTML = `
@@ -251,7 +282,7 @@ export function createHud(
         <div class="rotate-icon">📱</div>
         <h2 class="mobile-card-title">Rotate to Landscape</h2>
         <p class="mobile-card-desc">
-          Turn your phone sideways for the full panoramic mountain &amp; fireworks view.
+          Show paused — turn your phone sideways to continue in full panoramic view.
         </p>
         <div class="mobile-rotate-actions">
           <button class="mobile-start-btn" id="btn-rotate-fullscreen">⛶ Try Fullscreen Landscape</button>
@@ -264,7 +295,13 @@ export function createHud(
     const updateOrientationPrompt = () => {
       if (!rotateOverlay || !mobileStarted) return;
       const isPortrait = window.innerHeight > window.innerWidth * 1.05;
-      rotateOverlay.classList.toggle('hidden', !isPortrait || dismissedPortraitOverlay);
+      // Once the user rotates cleanly into landscape, re-arm the portrait prompt for later
+      if (!isPortrait) {
+        dismissedPortraitOverlay = false;
+      }
+      const showRotateOverlay = isPortrait && !dismissedPortraitOverlay;
+      rotateOverlay.classList.toggle('hidden', !showRotateOverlay);
+      setSystemPause(showRotateOverlay || document.hidden);
     };
 
     const btnMobileStart = startOverlay.querySelector('#btn-mobile-start') as HTMLButtonElement;
@@ -272,7 +309,10 @@ export function createHud(
       sound.unlock();
       await enterFullscreenLandscape();
       mobileStarted = true;
+      wasPlayingBeforePause = true;
+      overlayPausedShow = false;
       choreographer.restart();
+      syncPlayButton();
       startOverlay?.classList.add('fade-out');
       window.setTimeout(() => startOverlay?.remove(), 420);
       updateOrientationPrompt();
@@ -287,13 +327,35 @@ export function createHud(
 
     const btnContinuePortrait = rotateOverlay.querySelector('#btn-continue-portrait') as HTMLButtonElement;
     btnContinuePortrait.addEventListener('click', () => {
+      sound.unlock();
       dismissedPortraitOverlay = true;
       rotateOverlay?.classList.add('hidden');
+      setSystemPause(document.hidden);
     });
 
     window.addEventListener('resize', updateOrientationPrompt);
-    window.addEventListener('orientationchange', updateOrientationPrompt);
+    window.addEventListener('orientationchange', () => {
+      updateOrientationPrompt();
+      window.setTimeout(updateOrientationPrompt, 160);
+    });
+    document.addEventListener('fullscreenchange', () => {
+      updateOrientationPrompt();
+      window.setTimeout(updateOrientationPrompt, 140);
+    });
   }
+
+  // Also auto-pause when the browser tab is hidden or phone screen locks
+  document.addEventListener('visibilitychange', () => {
+    if (!mobileStarted) return;
+    if (document.hidden) {
+      setSystemPause(true);
+    } else {
+      const rotateVisible = rotateOverlay !== null && !rotateOverlay.classList.contains('hidden');
+      if (!rotateVisible) {
+        setSystemPause(false);
+      }
+    }
+  });
 
   // Element lookups
   const actTitleEl = hudRoot.querySelector('#hud-act-title') as HTMLElement;
@@ -315,7 +377,6 @@ export function createHud(
   const sliderSmoke = hudRoot.querySelector('#slider-smoke') as HTMLInputElement;
   const valSmoke = hudRoot.querySelector('#val-smoke') as HTMLElement;
 
-  const btnPlay = hudRoot.querySelector('#btn-play') as HTMLButtonElement;
   const btnRestart = hudRoot.querySelector('#btn-restart') as HTMLButtonElement;
   const btnFinale = hudRoot.querySelector('#btn-finale') as HTMLButtonElement;
   const timeReadout = hudRoot.querySelector('#time-readout') as HTMLElement;
@@ -481,10 +542,6 @@ export function createHud(
   });
 
   // Transport controls
-  const syncPlayButton = () => {
-    btnPlay.textContent = choreographer.isPlaying() ? '⏸ Pause' : '▶ Play';
-  };
-
   btnPlay.addEventListener('click', () => {
     sound.unlock();
     choreographer.togglePlaying();

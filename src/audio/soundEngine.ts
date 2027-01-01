@@ -106,6 +106,17 @@ export class SoundEngine {
     }
   }
 
+  public setSuspended(suspended: boolean): void {
+    if (!this.ctx) return;
+    if (suspended) {
+      if (this.ctx.state === 'running') {
+        void this.ctx.suspend();
+      }
+    } else if (this.enabled && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+  }
+
   public updateListener(camera: THREE.Camera): void {
     this.listenerPos.copy(camera.position);
     if (!this.ctx || this.ctx.state !== 'running') return;
