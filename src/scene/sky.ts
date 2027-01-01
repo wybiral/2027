@@ -65,21 +65,26 @@ const skyFragmentShader = /* glsl */ `
     vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.22, h));
     col = mix(col, zenithColor, smoothstep(0.18, 0.72, h));
 
-    // Directional cool scatter along the horizon beneath the moon
-    float horizMoon = pow(max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(mDir.x, 0.0, mDir.z))), 0.0), 3.0);
+    // Directional cool scatter along the horizon beneath the moon (safe at zenith: no zero-length normalize!)
+    float horizLen = length(d.xz);
+    vec2 dHoriz = horizLen > 0.0005 ? d.xz / horizLen : vec2(0.0, -1.0);
+    float horizMoon = pow(max(dot(dHoriz, normalize(mDir.xz)), 0.0), 3.0) * smoothstep(0.02, 0.18, horizLen);
     col += vec3(0.022, 0.036, 0.068) * horizMoon * smoothstep(0.45, 0.0, h);
 
-    // 2. Whisper-faint Milky Way band arching diagonally across the dark zenith away from the moon
+    // 2. Whisper-faint Milky Way band using a pole-free orthonormal galactic frame (zero atan zenith pinch!)
     vec3 mwNormal = normalize(vec3(0.55, 0.32, -0.77));
+    vec3 mwAxisU = normalize(cross(vec3(0.0, 1.0, 0.0), mwNormal));
+    vec3 mwAxisV = cross(mwNormal, mwAxisU);
     float mwPlane = abs(dot(d, mwNormal));
-    float mwBand = exp(-mwPlane * mwPlane * 20.0) * smoothstep(0.08, 0.42, h);
-    vec2 mwUv = vec2(atan(d.z, d.x) * 2.2, d.y * 4.5);
-    float mwCloud = fbm(mwUv * 1.4);
-    float mwDust = fbm(mwUv * 3.1 + vec2(4.2, -1.8));
-    float mwMask = mwBand * smoothstep(0.32, 0.78, mwCloud) * (1.0 - smoothstep(0.52, 0.78, mwDust) * 0.65);
+    float mwBand = exp(-mwPlane * mwPlane * 22.0) * smoothstep(0.08, 0.38, h);
+
+    vec2 mwUv = vec2(dot(d, mwAxisU), dot(d, mwAxisV)) * 3.4;
+    float mwCloud = fbm(mwUv * 1.15 + vec2(1.7, -2.4));
+    float mwDust = fbm(mwUv * 2.6 + vec2(4.2, -1.8));
+    float mwMask = mwBand * smoothstep(0.34, 0.78, mwCloud) * (1.0 - smoothstep(0.50, 0.76, mwDust) * 0.65);
     // Moon glare naturally washes out the Milky Way nearby
     mwMask *= smoothstep(0.88, 0.45, moonDot);
-    col += vec3(0.016, 0.022, 0.038) * mwMask;
+    col += vec3(0.015, 0.021, 0.036) * mwMask;
 
     // 3. Photorealistic 3D-shaded Crescent Moon in space (composited BEFORE foreground atmosphere & clouds)
     // Build orthonormal tangent frame centered on uMoonDir
@@ -131,17 +136,18 @@ const skyFragmentShader = /* glsl */ `
     float tightAureole = pow(moonDot, 180.0) * 0.055 + pow(moonDot, 1100.0) * 0.085;
     col += vec3(0.32, 0.42, 0.64) * wideScatter + vec3(0.48, 0.56, 0.72) * tightAureole;
 
-    // 5. Delicate high-altitude winter cirrus wisps drifting in front of the stars & moon
+    // 5. Delicate high-altitude winter cirrus wisps drifting seamlessly across the whole sky & zenith
     if (d.y > 0.02) {
-      vec2 cloudUv = d.xz / (d.y + 0.26) * 0.95 + vec2(uTime * 0.0022, uTime * 0.0007);
-      float cWarp = fbm(cloudUv * 0.8 + vec2(2.3, 5.1));
-      float cirrus = fbm(cloudUv * vec2(1.4, 2.6) + vec2(cWarp * 0.75, -cWarp * 0.45));
-      float cloudMask = smoothstep(0.54, 0.84, cirrus) * smoothstep(0.02, 0.22, d.y) * smoothstep(0.92, 0.35, d.y);
-      vec3 darkCloudTint = vec3(0.018, 0.028, 0.052);
-      vec3 moonlitCloudTint = vec3(0.10, 0.135, 0.20);
+      // Smooth curved-earth ceiling projection (no distortion or bald spot when looking straight up!)
+      vec2 cloudUv = d.xz / (d.y + 0.32) * 1.05 + vec2(uTime * 0.002, uTime * 0.0006);
+      float cWarp = fbm(cloudUv * 0.85 + vec2(2.3, 5.1));
+      float cirrus = fbm(cloudUv * vec2(1.35, 2.35) + vec2(cWarp * 0.72, -cWarp * 0.45));
+      float cloudMask = smoothstep(0.55, 0.85, cirrus) * smoothstep(0.02, 0.20, d.y);
+      vec3 darkCloudTint = vec3(0.014, 0.022, 0.044);
+      vec3 moonlitCloudTint = vec3(0.095, 0.128, 0.19);
       float moonIllum = pow(moonDot, 5.0) * 0.72 + pow(moonDot, 24.0) * 0.55;
       vec3 cloudCol = mix(darkCloudTint, moonlitCloudTint, clamp(moonIllum, 0.0, 1.0));
-      col = mix(col, cloudCol, cloudMask * 0.34);
+      col = mix(col, cloudCol, cloudMask * 0.28);
     }
 
     gl_FragColor = vec4(col, 1.0);
