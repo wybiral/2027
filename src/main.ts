@@ -67,7 +67,7 @@ function bootstrap(): void {
   const sky = createNightSky(scene);
   scene.add(sky.group);
 
-  const terrain = createTerrain();
+  const terrain = createTerrain(isTouchDevice);
   scene.add(terrain.group);
 
   const water = createWaterAndBarges();
