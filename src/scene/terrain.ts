@@ -1,6 +1,7 @@
 ﻿import * as THREE from 'three';
 import { clamp, createRng, fbm2D, lerp, ridged2D, smoothstep } from '../utils/noise';
 import { buildAlpineConiferForest } from './alpineForest';
+import { buildRealisticLanterns, buildRealisticPier, LanternPlacement } from './pierAndLanterns';
 
 export const WATER_LEVEL = 0.0;
 export const WORLD_SIZE = 460;
@@ -202,11 +203,11 @@ export function createTerrain(isMobile = false): TerrainBuildResult {
   terrainMesh.receiveShadow = false;
   group.add(terrainMesh);
 
-  // 2. Wooden Lakeside Viewing Pier
-  const pierGroup = buildViewingPier();
+  // 2. Weathered Timber Lakeside Viewing Pier (individual planks, pilings, steel cable rails & bench)
+  const pierGroup = buildRealisticPier(PIER_CONFIG);
   group.add(pierGroup);
 
-  // 3. Ecologically clumped 3-species Alpine Conifer Forest (Subalpine Fir, Engelmann Spruce, Timberline Pine)
+  // 3. Ecologically clumped 3-species Alpine Conifer Forest
   const forestGroup = buildAlpineConiferForest(
     {
       getHeight: getTerrainHeight,
@@ -217,111 +218,14 @@ export function createTerrain(isMobile = false): TerrainBuildResult {
   );
   group.add(forestGroup);
 
-  // 4. Lantern Posts along walkable paths, pier & scenic overlooks
-  const { lanternGroup, lanternLights, lanternGlobes } = buildLanterns();
-  group.add(lanternGroup);
-
-  // 5. Distant Warm Village Lights along the far eastern/western shore for depth
-  const villageLights = buildDistantVillageLights();
-  group.add(villageLights);
-
-  const update = (elapsed: number) => {
-    // Gentle warm lantern flicker
-    for (let i = 0; i < lanternLights.length; i++) {
-      const base = i < 2 ? 12.0 : 8.5;
-      lanternLights[i].intensity = base + Math.sin(elapsed * 3.1 + i * 2.17) * 0.9;
-    }
-    const pulse = 1.65 + Math.sin(elapsed * 2.4) * 0.12;
-    (lanternGlobes.material as THREE.MeshStandardMaterial).emissiveIntensity = pulse;
-  };
-
-  return { group, lanternLights, update };
-}
-
-function buildViewingPier(): THREE.Group {
-  const pier = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({
-    color: '#3b2b20',
-    roughness: 0.88,
-    metalness: 0.05,
-  });
-  const darkWoodMat = new THREE.MeshStandardMaterial({
-    color: '#241a13',
-    roughness: 0.92,
-    metalness: 0.04,
-  });
-
-  const length = PIER_CONFIG.zStart - PIER_CONFIG.zEnd;
-  const width = PIER_CONFIG.halfWidth * 2;
-  const centerZ = (PIER_CONFIG.zStart + PIER_CONFIG.zEnd) * 0.5;
-
-  // Main deck planks
-  const deckGeo = new THREE.BoxGeometry(width, 0.24, length);
-  const deck = new THREE.Mesh(deckGeo, woodMat);
-  deck.position.set(PIER_CONFIG.xCenter, PIER_CONFIG.deckY - 0.12, centerZ);
-  pier.add(deck);
-
-  // Subtle entrance ramp on shore side
-  const rampGeo = new THREE.BoxGeometry(width, 0.22, 4.2);
-  const ramp = new THREE.Mesh(rampGeo, woodMat);
-  ramp.position.set(PIER_CONFIG.xCenter, PIER_CONFIG.deckY - 0.44, PIER_CONFIG.zStart + 1.8);
-  ramp.rotation.x = 0.16;
-  pier.add(ramp);
-
-  // Support pilings & railing posts
-  const pilingGeo = new THREE.CylinderGeometry(0.18, 0.22, 7.5, 7);
-  const postGeo = new THREE.CylinderGeometry(0.09, 0.1, 1.05, 6);
-
-  for (let z = PIER_CONFIG.zEnd + 0.6; z <= PIER_CONFIG.zStart; z += 4.8) {
-    for (const side of [-1, 1]) {
-      const px = PIER_CONFIG.xCenter + side * (PIER_CONFIG.halfWidth - 0.25);
-
-      const piling = new THREE.Mesh(pilingGeo, darkWoodMat);
-      piling.position.set(px, PIER_CONFIG.deckY - 3.6, z);
-      pier.add(piling);
-
-      const post = new THREE.Mesh(postGeo, darkWoodMat);
-      post.position.set(px, PIER_CONFIG.deckY + 0.52, z);
-      pier.add(post);
-    }
-  }
-
-  // Side handrails
-  const railGeo = new THREE.BoxGeometry(0.12, 0.1, length - 0.8);
-  for (const side of [-1, 1]) {
-    const rail = new THREE.Mesh(railGeo, woodMat);
-    rail.position.set(
-      PIER_CONFIG.xCenter + side * (PIER_CONFIG.halfWidth - 0.25),
-      PIER_CONFIG.deckY + 1.0,
-      centerZ
-    );
-    pier.add(rail);
-  }
-
-  // End bench facing the fireworks
-  const benchSeat = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 0.55), woodMat);
-  benchSeat.position.set(PIER_CONFIG.xCenter, PIER_CONFIG.deckY + 0.5, PIER_CONFIG.zEnd + 2.2);
-  pier.add(benchSeat);
-
-  return pier;
-}
-
-function buildLanterns(): {
-  lanternGroup: THREE.Group;
-  lanternLights: THREE.PointLight[];
-  lanternGlobes: THREE.InstancedMesh;
-} {
-  const lanternGroup = new THREE.Group();
-  const lanternLights: THREE.PointLight[] = [];
-
-  // Curated warm path & pier lanterns to guide nighttime walking
-  const coords: Array<{ x: number; z: number; yOverride?: number; addLight?: boolean }> = [
-    // Pier end lanterns
-    { x: -2.65, z: 18.2, yOverride: PIER_CONFIG.deckY, addLight: true },
-    { x: 2.65, z: 18.2, yOverride: PIER_CONFIG.deckY, addLight: true },
+  // 4. Photorealistic Wrought-Iron Caged Alpine Lanterns along pier & walking trails
+  const lanternCoords: LanternPlacement[] = [
+    // Pier end lanterns (mounted cleanly along railing posts)
+    { x: -2.68, z: 18.2, yOverride: PIER_CONFIG.deckY, addLight: true, onPier: true },
+    { x: 2.68, z: 18.2, yOverride: PIER_CONFIG.deckY, addLight: true, onPier: true },
     // Pier mid lanterns
-    { x: -2.65, z: 32.0, yOverride: PIER_CONFIG.deckY },
-    { x: 2.65, z: 32.0, yOverride: PIER_CONFIG.deckY },
+    { x: -2.68, z: 32.0, yOverride: PIER_CONFIG.deckY, onPier: true },
+    { x: 2.68, z: 32.0, yOverride: PIER_CONFIG.deckY, onPier: true },
     // Pier entrance lanterns
     { x: -3.4, z: 46.5, addLight: true },
     { x: 3.4, z: 46.5 },
@@ -344,53 +248,17 @@ function buildLanterns(): {
     { x: 22, z: -92 },
   ];
 
-  const poleGeo = new THREE.CylinderGeometry(0.055, 0.08, 2.3, 6);
-  poleGeo.translate(0, 1.15, 0);
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#1b1d26', roughness: 0.7, metalness: 0.4 });
+  const { lanternGroup, lanternLights, update: updateLanterns } = buildRealisticLanterns(
+    lanternCoords,
+    getTerrainHeight
+  );
+  group.add(lanternGroup);
 
-  const capGeo = new THREE.ConeGeometry(0.24, 0.18, 6);
-  capGeo.translate(0, 2.48, 0);
+  // 5. Distant Warm Village Lights along the far eastern/western shore for depth
+  const villageLights = buildDistantVillageLights();
+  group.add(villageLights);
 
-  const globeGeo = new THREE.SphereGeometry(0.16, 10, 8);
-  globeGeo.translate(0, 2.28, 0);
-  const globeMat = new THREE.MeshStandardMaterial({
-    color: '#ffdf9e',
-    emissive: '#ffaa44',
-    emissiveIntensity: 1.65,
-    roughness: 0.2,
-  });
-
-  const poles = new THREE.InstancedMesh(poleGeo, poleMat, coords.length);
-  const caps = new THREE.InstancedMesh(capGeo, poleMat, coords.length);
-  const globes = new THREE.InstancedMesh(globeGeo, globeMat, coords.length);
-
-  const dummy = new THREE.Object3D();
-
-  coords.forEach((pt, idx) => {
-    const baseY = pt.yOverride !== undefined ? pt.yOverride : getTerrainHeight(pt.x, pt.z);
-    dummy.position.set(pt.x, baseY, pt.z);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-
-    poles.setMatrixAt(idx, dummy.matrix);
-    caps.setMatrixAt(idx, dummy.matrix);
-    globes.setMatrixAt(idx, dummy.matrix);
-
-    if (pt.addLight) {
-      const light = new THREE.PointLight('#ffaa55', 9.0, 24, 1.8);
-      light.position.set(pt.x, baseY + 2.4, pt.z);
-      lanternGroup.add(light);
-      lanternLights.push(light);
-    }
-  });
-
-  poles.instanceMatrix.needsUpdate = true;
-  caps.instanceMatrix.needsUpdate = true;
-  globes.instanceMatrix.needsUpdate = true;
-
-  lanternGroup.add(poles, caps, globes);
-  return { lanternGroup, lanternLights, lanternGlobes: globes };
+  return { group, lanternLights, update: updateLanterns };
 }
 
 function buildDistantVillageLights(): THREE.Points {

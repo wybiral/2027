@@ -164,43 +164,85 @@ export function createWaterAndBarges(): WaterSystem {
   const beaconMaterials: THREE.MeshStandardMaterial[] = [];
 
   const hullMat = new THREE.MeshStandardMaterial({
-    color: '#1b202b',
-    roughness: 0.75,
-    metalness: 0.35,
+    color: '#171c26',
+    roughness: 0.68,
+    metalness: 0.55,
+  });
+  const deckMat = new THREE.MeshStandardMaterial({
+    color: '#252322',
+    roughness: 0.88,
+    metalness: 0.12,
   });
   const rackMat = new THREE.MeshStandardMaterial({
-    color: '#2d3444',
-    roughness: 0.65,
-    metalness: 0.5,
+    color: '#262d3a',
+    roughness: 0.55,
+    metalness: 0.68,
   });
+  const bumperMat = new THREE.MeshStandardMaterial({
+    color: '#101216',
+    roughness: 0.9,
+    metalness: 0.1,
+  });
+
+  const tubeGeo = new THREE.CylinderGeometry(0.11, 0.125, 0.95, 8);
+  const stanchionGeo = new THREE.CylinderGeometry(0.025, 0.032, 0.85, 6);
+  const fenderGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.45, 8);
+  fenderGeo.rotateX(Math.PI * 0.5);
 
   bargeCoords.forEach(([bx, bz], index) => {
     const bargeGroup = new THREE.Group();
     bargeGroup.position.set(bx, WATER_LEVEL + 0.15, bz);
 
-    // Flat pontoon deck
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.75, 3.2), hullMat);
+    // Steel pontoon hull + low gunwale rim + weathered work deck
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.68, 3.4), hullMat);
     bargeGroup.add(hull);
 
-    // Mortar tube rack silhouettes
-    const tubeGeo = new THREE.CylinderGeometry(0.14, 0.16, 1.15, 6);
-    for (let t = -2; t <= 2; t++) {
-      const tube = new THREE.Mesh(tubeGeo, rackMat);
-      tube.position.set(t * 0.75, 0.75, 0);
-      tube.rotation.z = -t * 0.06;
-      bargeGroup.add(tube);
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(5.85, 0.08, 3.05), deckMat);
+    deck.position.y = 0.36;
+    bargeGroup.add(deck);
+
+    // Steel gunwale coaming edges
+    const sideCoam = new THREE.Mesh(new THREE.BoxGeometry(6.25, 0.18, 0.12), hullMat);
+    sideCoam.position.set(0, 0.42, 1.66);
+    const backCoam = sideCoam.clone();
+    backCoam.position.z = -1.66;
+    bargeGroup.add(sideCoam, backCoam);
+
+    // Rubber dock fenders along the bow face
+    for (const fx of [-2.0, 0, 2.0]) {
+      const fender = new THREE.Mesh(fenderGeo, bumperMat);
+      fender.position.set(fx, 0.08, 1.72);
+      bargeGroup.add(fender);
     }
 
-    // Soft safety beacon at the bow
+    // Timber/steel mortar crate frame + fanned pyrotechnic mortar battery
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.48, 1.25), deckMat);
+    crate.position.set(0, 0.62, -0.15);
+    bargeGroup.add(crate);
+
+    for (let row = -1; row <= 1; row += 2) {
+      for (let t = -2; t <= 2; t++) {
+        const tube = new THREE.Mesh(tubeGeo, rackMat);
+        tube.position.set(t * 0.68, 0.88, -0.15 + row * 0.28);
+        tube.rotation.z = -t * 0.07;
+        bargeGroup.add(tube);
+      }
+    }
+
+    // Low marine safety navigation light on a slender stanchion (compact, realistic red LED)
+    const stanchion = new THREE.Mesh(stanchionGeo, rackMat);
+    stanchion.position.set(2.55, 0.82, 1.35);
+    bargeGroup.add(stanchion);
+
     const beaconMat = new THREE.MeshStandardMaterial({
-      color: '#ff6b4a',
-      emissive: '#ff4824',
-      emissiveIntensity: 1.8,
+      color: '#ff5c3d',
+      emissive: '#ff3414',
+      emissiveIntensity: 1.5,
     });
     beaconMaterials.push(beaconMat);
 
-    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), beaconMat);
-    beacon.position.set(0, 1.35, 1.3);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), beaconMat);
+    beacon.position.set(2.55, 1.28, 1.35);
     bargeGroup.add(beacon);
 
     group.add(bargeGroup);
@@ -208,7 +250,7 @@ export function createWaterAndBarges(): WaterSystem {
 
     barges.push({
       id: index,
-      position: new THREE.Vector3(bx, WATER_LEVEL + 1.3, bz),
+      position: new THREE.Vector3(bx, WATER_LEVEL + 1.35, bz),
       baseX: bx,
       baseZ: bz,
     });
