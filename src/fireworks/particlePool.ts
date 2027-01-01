@@ -178,6 +178,8 @@ export class FireworkParticlePool {
 
     this.points = new THREE.Points(geometry, material);
     this.points.frustumCulled = false;
+    // Render sparks AFTER smoke puffs so additive fireworks always shine cleanly through lingering haze
+    this.points.renderOrder = 2;
   }
 
   public onResize(height: number, pixelRatio: number): void {

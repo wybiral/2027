@@ -5,6 +5,7 @@ import { VANTAGE_POINTS } from '../scene/terrain';
 
 export interface HudCallbacks {
   onBloomChange: (strength: number) => void;
+  onSmokeChange: (intensity: number) => void;
 }
 
 export interface HudController {
@@ -163,6 +164,14 @@ export function createHud(
           <input type="range" id="slider-bloom" min="0.0" max="1.6" step="0.04" value="0.72" />
         </div>
 
+        <div class="slider-row">
+          <div class="slider-header">
+            <span>Smoke Haze</span>
+            <span id="val-smoke">55%</span>
+          </div>
+          <input type="range" id="slider-smoke" min="0" max="100" value="55" />
+        </div>
+
         ${
           isMobile
             ? `<button class="vantage-btn hide-ui-mobile-btn" id="btn-hide-ui">👁 Hide Controls for Pure View</button>`
@@ -303,6 +312,8 @@ export function createHud(
   const valVolume = hudRoot.querySelector('#val-volume') as HTMLElement;
   const sliderBloom = hudRoot.querySelector('#slider-bloom') as HTMLInputElement;
   const valBloom = hudRoot.querySelector('#val-bloom') as HTMLElement;
+  const sliderSmoke = hudRoot.querySelector('#slider-smoke') as HTMLInputElement;
+  const valSmoke = hudRoot.querySelector('#val-smoke') as HTMLElement;
 
   const btnPlay = hudRoot.querySelector('#btn-play') as HTMLButtonElement;
   const btnRestart = hudRoot.querySelector('#btn-restart') as HTMLButtonElement;
@@ -461,6 +472,12 @@ export function createHud(
     const val = Number(sliderBloom.value);
     valBloom.textContent = val.toFixed(2);
     callbacks.onBloomChange(val);
+  });
+
+  sliderSmoke.addEventListener('input', () => {
+    const pct = Number(sliderSmoke.value);
+    valSmoke.textContent = `${pct}%`;
+    callbacks.onSmokeChange(pct / 100);
   });
 
   // Transport controls

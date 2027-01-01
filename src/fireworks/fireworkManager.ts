@@ -3,6 +3,7 @@ import { BurstAcousticStyle, SoundEngine } from '../audio/soundEngine';
 import { BargeSpec, LakeReflectionLight, MAX_REFLECTION_LIGHTS } from '../scene/water';
 import { FireworkParticlePool } from './particlePool';
 import { ColorTheme, detonateShell, eruptMine, PALETTES, SecondaryBurstSeed, ShellKind } from './shellTypes';
+import { SmokePool } from './smokePool';
 
 export interface LaunchRequest {
   bargeIndex: number; // 0..4
@@ -24,6 +25,7 @@ interface ActiveRocket {
   theme: ColorTheme;
   scale: number;
   trailAccum: number;
+  smokeAccum: number;
 }
 
 interface DynamicBurstLight {
@@ -41,6 +43,7 @@ interface DynamicBurstLight {
  */
 export class FireworkManager {
   public readonly pool: FireworkParticlePool;
+  public readonly smoke: SmokePool;
   private readonly barges: BargeSpec[];
   private readonly sound: SoundEngine;
 
@@ -49,9 +52,14 @@ export class FireworkManager {
   private readonly burstLights: DynamicBurstLight[] = [];
   private readonly activeReflectionLights: LakeReflectionLight[] = [];
 
-  constructor(scene: THREE.Scene, barges: BargeSpec[], sound: SoundEngine) {
+  constructor(scene: THREE.Scene, barges: BargeSpec[], sound: SoundEngine, isMobile = false) {
     this.barges = barges;
     this.sound = sound;
+
+    // Add smoke pool first (renderOrder 1) and additive sparks second (renderOrder 2)
+    this.smoke = new SmokePool(isMobile ? 360 : 720, 0.55);
+    scene.add(this.smoke.points);
+
     this.pool = new FireworkParticlePool(36000);
     scene.add(this.pool.points);
 
@@ -75,6 +83,7 @@ export class FireworkManager {
     this.rockets.length = 0;
     this.secondaries.length = 0;
     this.pool.clear();
+    this.smoke.clear();
     for (const slot of this.burstLights) {
       slot.active = false;
       slot.light.intensity = 0;
@@ -107,6 +116,7 @@ export class FireworkManager {
       lightPos.y += 4.5;
       this.spawnBurstLight(lightPos, result.lightColor, result.lightIntensity, 1.35);
       this.sound.playMineEruption(startPos, Math.min(1.3, 0.72 + scale * 0.35), result.hasCrackle);
+      this.spawnMineSmoke(startPos, result.lightColor, scale, tilt);
       for (const seed of result.secondarySeeds) {
         this.secondaries.push(seed);
       }
@@ -131,10 +141,27 @@ export class FireworkManager {
       theme,
       scale,
       trailAccum: 0,
+      smokeAccum: 0,
     });
 
-    // Brief muzzle flash at the barge mortar
+    // Brief muzzle flash & tiny lift-charge smoke puff at the barge mortar
     this.spawnBurstLight(startPos, PALETTES.champagne.primary, 0.45, 0.25);
+    this.smoke.spawn({
+      x: startPos.x,
+      y: startPos.y + 0.7,
+      z: startPos.z,
+      vx: vx * 0.06,
+      vy: 2.2,
+      vz: vz * 0.06,
+      startSize: 2.4,
+      endSize: 7.5,
+      life: 3.6 + Math.random() * 1.4,
+      maxAlpha: 0.14,
+      drag: 1.9,
+      buoyancy: 0.35,
+      initialTint: PALETTES.champagne.primary,
+      selfGlow: 0.55,
+    });
     this.sound.playLaunch(startPos, req.kind === 'comet' ? 0.72 : 0.95, req.kind === 'comet');
   }
 
@@ -178,6 +205,30 @@ export class FireworkManager {
         });
       }
 
+      // Delicate wispy smoke ribbon trailing behind ascending rockets & comets
+      const smokeRate = r.kind === 'comet' ? 12 : 8.5;
+      r.smokeAccum += safeDt * smokeRate;
+      while (r.smokeAccum >= 1.0) {
+        r.smokeAccum -= 1.0;
+        const isComet = r.kind === 'comet';
+        this.smoke.spawn({
+          x: r.pos.x + (Math.random() - 0.5) * 0.4,
+          y: r.pos.y,
+          z: r.pos.z + (Math.random() - 0.5) * 0.4,
+          vx: (Math.random() - 0.5) * 0.6,
+          vy: 0.4 + Math.random() * 0.4,
+          vz: (Math.random() - 0.5) * 0.6,
+          startSize: isComet ? 2.4 : 1.8,
+          endSize: isComet ? 7.8 : 6.2,
+          life: 3.4 + Math.random() * 1.8,
+          maxAlpha: isComet ? 0.16 : 0.12,
+          drag: 2.0,
+          buoyancy: 0.32,
+          initialTint: isComet ? r.theme.primary : PALETTES.champagne.primary,
+          selfGlow: isComet ? 0.65 : 0.4,
+        });
+      }
+
       if (r.age >= r.fuse) {
         const result = detonateShell(this.pool, r.pos, r.kind, r.theme, r.scale);
         this.spawnBurstLight(
@@ -186,6 +237,7 @@ export class FireworkManager {
           result.lightIntensity,
           r.kind === 'willow' || r.kind === 'text2027' ? 2.6 : 1.7
         );
+        this.spawnBurstSmoke(r.pos, r.kind, result.lightColor, r.scale);
 
         if (r.kind !== 'comet') {
           let acousticStyle: BurstAcousticStyle = 'heavy';
@@ -275,10 +327,99 @@ export class FireworkManager {
       });
     }
 
-    // 4. Advance GPU particle pool
+    // 4. Advance GPU particle pool & dynamically lit smoke puffs
     this.pool.update(safeDt, elapsed);
+    this.smoke.update(safeDt, elapsed, this.activeReflectionLights);
 
     return this.activeReflectionLights;
+  }
+
+  /**
+   * Spawns a delicate ghostly smoke outline around an aerial burst center
+   * (lightweight for "2027" so lettering stays razor-sharp).
+   */
+  private spawnBurstSmoke(
+    origin: THREE.Vector3,
+    kind: ShellKind,
+    color: THREE.Color,
+    scale: number
+  ): void {
+    if (kind === 'comet') {
+      this.smoke.spawn({
+        x: origin.x,
+        y: origin.y,
+        z: origin.z,
+        startSize: 3.5 * scale,
+        endSize: 10.5 * scale,
+        life: 3.8 + Math.random() * 1.4,
+        maxAlpha: 0.14,
+        drag: 1.8,
+        buoyancy: 0.35,
+        initialTint: color,
+        selfGlow: 0.55,
+      });
+      return;
+    }
+
+    const isText = kind === 'text2027';
+    const isWillow = kind === 'willow' || kind === 'palm';
+    const puffCount = isText ? 4 : isWillow ? 8 : 6;
+    const shellRadius = (isText ? 5.0 : 3.2) * scale;
+
+    for (let i = 0; i < puffCount; i++) {
+      const theta = (i / puffCount) * Math.PI * 2 + Math.random() * 0.6;
+      const phi = Math.acos(2 * Math.random() - 1);
+      const dx = Math.sin(phi) * Math.cos(theta);
+      const dy = Math.cos(phi);
+      const dz = Math.sin(phi) * Math.sin(theta);
+
+      const outwardSpeed = (isWillow ? 5.5 : 7.5) * scale;
+      this.smoke.spawn({
+        x: origin.x + dx * shellRadius,
+        y: origin.y + dy * shellRadius * 0.8,
+        z: origin.z + dz * shellRadius,
+        vx: dx * outwardSpeed,
+        vy: dy * outwardSpeed * 0.75 + 0.5,
+        vz: dz * outwardSpeed,
+        startSize: (5.5 + Math.random() * 2.5) * scale,
+        endSize: (16.5 + Math.random() * 5.5) * scale,
+        life: (isText ? 4.2 : isWillow ? 7.2 : 5.8) + Math.random() * 2.2,
+        maxAlpha: isText ? 0.09 : isWillow ? 0.18 : 0.16,
+        drag: 2.35,
+        buoyancy: isWillow ? 0.18 : 0.42,
+        initialTint: color,
+        selfGlow: 0.85,
+      });
+    }
+  }
+
+  /**
+   * Low-altitude illuminated smoke haze drifting over the lake barge during a Starmine eruption.
+   */
+  private spawnMineSmoke(
+    origin: THREE.Vector3,
+    color: THREE.Color,
+    scale: number,
+    tilt: number
+  ): void {
+    for (let i = 0; i < 4; i++) {
+      this.smoke.spawn({
+        x: origin.x + (Math.random() - 0.5) * 2.2,
+        y: origin.y + 1.2 + i * 1.4,
+        z: origin.z + (Math.random() - 0.5) * 1.6,
+        vx: tilt * 3.2 + (Math.random() - 0.5) * 2.0,
+        vy: (5.5 + i * 2.4) * scale,
+        vz: (Math.random() - 0.5) * 2.0,
+        startSize: (3.8 + i * 0.8) * scale,
+        endSize: (13.0 + i * 2.2) * scale,
+        life: 4.5 + Math.random() * 1.8,
+        maxAlpha: 0.16,
+        drag: 1.9,
+        buoyancy: 0.45,
+        initialTint: color,
+        selfGlow: 0.8,
+      });
+    }
   }
 
   private spawnBurstLight(

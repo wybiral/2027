@@ -87,13 +87,16 @@ function bootstrap(): void {
   window.addEventListener('keydown', unlockOnce, { passive: true });
 
   // 6. Fireworks Engine & 4-Act Choreographed Show
-  const fireworks = new FireworkManager(scene, water.barges, sound);
+  const fireworks = new FireworkManager(scene, water.barges, sound, isTouchDevice);
   const choreographer = new ShowChoreographer(fireworks);
 
   // 7. Glassmorphic HUD & Controls
   const hud = createHud(choreographer, player, sound, {
     onBloomChange: (strength) => {
       bloomPass.strength = strength;
+    },
+    onSmokeChange: (intensity) => {
+      fireworks.smoke.setIntensity(intensity);
     },
   });
 
@@ -111,6 +114,7 @@ function bootstrap(): void {
     composer.setSize(w, h);
     bloomPass.setSize(w * pr, h * pr);
     fireworks.pool.onResize(h, pr);
+    fireworks.smoke.onResize(h, pr);
     sky.onResize(pr);
   };
 
