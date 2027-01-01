@@ -10,6 +10,7 @@ export type ShellKind =
   | 'crackle'
   | 'heart'
   | 'comet'
+  | 'mine'
   | 'text2027';
 
 export interface ColorTheme {
@@ -565,4 +566,114 @@ export function detonateShell(
     });
   }
   return { lightColor: p.clone(), lightIntensity: 0.65 * scale, hasCrackle: false, secondarySeeds };
+}
+
+/**
+ * Erupts a pyrotechnic Mine directly out of a lake barge mortar:
+ * blasts a tall upward-fanning plume of glittering, trailing stars (and optional crackling tips)
+ * straight off the water surface—the signature foundation of Japanese Starmines.
+ */
+export function eruptMine(
+  pool: FireworkParticlePool,
+  origin: THREE.Vector3,
+  theme: ColorTheme,
+  scale = 1.0,
+  tiltX = 0,
+  withCrackle = false
+): BurstResult {
+  const p = theme.primary;
+  const s = theme.secondary;
+  const a = theme.accent;
+  const secondarySeeds: SecondaryBurstSeed[] = [];
+
+  // Hot glowing mortar-mouth muzzle burst
+  for (let i = 0; i < 14; i++) {
+    const spread = 5.5 * scale;
+    pool.spawn({
+      x: origin.x + (Math.random() - 0.5) * 0.8,
+      y: origin.y + 0.3,
+      z: origin.z + (Math.random() - 0.5) * 0.8,
+      vx: tiltX * 4 + (Math.random() - 0.5) * spread,
+      vy: (8 + Math.random() * 12) * scale,
+      vz: (Math.random() - 0.5) * spread,
+      r: 1.0,
+      g: 0.96,
+      b: 0.88,
+      r2: p.r,
+      g2: p.g,
+      b2: p.b,
+      life: 0.32 + Math.random() * 0.22,
+      size: 1.9 * scale,
+      drag: 2.2,
+      gravityScale: 0.5,
+      twinkle: 0.4,
+    });
+  }
+
+  // Towering upward conical plume of vivid trailing stars
+  const starCount = Math.round(88 * scale);
+  for (let i = 0; i < starCount; i++) {
+    // Concentrate slightly denser toward center of cone, fanning outward gracefully
+    const coneAngle = Math.pow(Math.random(), 0.72) * 0.36;
+    const azimuth = Math.random() * Math.PI * 2;
+    const speed = (20 + Math.random() * 20) * scale;
+
+    const dirX = Math.sin(coneAngle) * Math.cos(azimuth) + tiltX * 0.22;
+    const dirY = Math.cos(coneAngle);
+    const dirZ = Math.sin(coneAngle) * Math.sin(azimuth);
+
+    const isAccent = Math.random() < 0.26;
+    const c1 = isAccent ? a : p;
+    const c2 = isAccent ? p : s;
+
+    pool.spawn({
+      x: origin.x + (Math.random() - 0.5) * 1.1,
+      y: origin.y + 0.25,
+      z: origin.z + (Math.random() - 0.5) * 0.9,
+      vx: dirX * speed,
+      vy: dirY * speed,
+      vz: dirZ * speed,
+      r: c1.r,
+      g: c1.g,
+      b: c1.b,
+      r2: c2.r,
+      g2: c2.g,
+      b2: c2.b,
+      life: 1.25 + Math.random() * 0.75,
+      size: (1.55 + Math.random() * 0.65) * scale,
+      drag: 1.12,
+      gravityScale: 0.85,
+      twinkle: withCrackle ? 0.85 : 0.42,
+      trailRate: 12,
+      trailSize: 0.85 * scale,
+      trailLife: 0.34,
+    });
+  }
+
+  // Optional titanium crackle pops crowning the upper tips of the mine plume
+  if (withCrackle) {
+    const popCount = Math.round(9 * scale);
+    for (let i = 0; i < popCount; i++) {
+      const coneAngle = Math.random() * 0.32;
+      const azimuth = Math.random() * Math.PI * 2;
+      const speed = (28 + Math.random() * 11) * scale;
+      secondarySeeds.push({
+        x: origin.x,
+        y: origin.y + 0.4,
+        z: origin.z,
+        vx: (Math.sin(coneAngle) * Math.cos(azimuth) + tiltX * 0.22) * speed,
+        vy: Math.cos(coneAngle) * speed,
+        vz: Math.sin(coneAngle) * Math.sin(azimuth) * speed,
+        delay: 0.65 + Math.random() * 0.35,
+        color: i % 2 === 0 ? a.clone() : p.clone(),
+      });
+    }
+  }
+
+  return {
+    lightColor: p.clone(),
+    lightIntensity: 1.35 * scale,
+    hasCrackle: withCrackle,
+    secondarySeeds,
+  };
 }

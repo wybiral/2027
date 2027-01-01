@@ -2,16 +2,17 @@ import * as THREE from 'three';
 import { BurstAcousticStyle, SoundEngine } from '../audio/soundEngine';
 import { BargeSpec, LakeReflectionLight, MAX_REFLECTION_LIGHTS } from '../scene/water';
 import { FireworkParticlePool } from './particlePool';
-import { ColorTheme, detonateShell, PALETTES, SecondaryBurstSeed, ShellKind } from './shellTypes';
+import { ColorTheme, detonateShell, eruptMine, PALETTES, SecondaryBurstSeed, ShellKind } from './shellTypes';
 
 export interface LaunchRequest {
   bargeIndex: number; // 0..4
   kind: ShellKind;
   palette: keyof typeof PALETTES;
-  targetHeight: number; // ~36..72
-  spreadX?: number; // lateral launch tilt offset at apex
+  targetHeight: number; // ~36..72 (unused for immediate barge mines)
+  spreadX?: number; // lateral launch tilt offset at apex (or fan tilt for mines)
   spreadZ?: number; // depth offset at apex
   scale?: number;
+  mineCrackle?: boolean; // adds crackling titanium tips to starmine plumes
 }
 
 interface ActiveRocket {
@@ -86,6 +87,32 @@ export class FireworkManager {
     const theme = PALETTES[req.palette] ?? PALETTES.champagne;
     const scale = req.scale ?? 1.0;
 
+    const startPos = barge.position.clone();
+    startPos.x += (Math.random() - 0.5) * 2.2;
+    startPos.z += (Math.random() - 0.5) * 1.0;
+
+    // Immediate lake-level Starmine eruption right out of the barge mortar!
+    if (req.kind === 'mine') {
+      const tilt = (req.spreadX ?? 0) * 0.08;
+      const result = eruptMine(
+        this.pool,
+        startPos,
+        theme,
+        scale,
+        tilt,
+        Boolean(req.mineCrackle)
+      );
+      // Place dynamic light just above the barge so the rippled lake glows intensely
+      const lightPos = startPos.clone();
+      lightPos.y += 4.5;
+      this.spawnBurstLight(lightPos, result.lightColor, result.lightIntensity, 1.35);
+      this.sound.playMineEruption(startPos, Math.min(1.3, 0.72 + scale * 0.35), result.hasCrackle);
+      for (const seed of result.secondarySeeds) {
+        this.secondaries.push(seed);
+      }
+      return;
+    }
+
     // Solve launch velocity to arrive smoothly at targetHeight over fuse time under gravity
     const gravity = 9.2;
     const fuse = req.kind === 'comet' ? 1.15 : 1.35 + (req.targetHeight - 36) * 0.015;
@@ -94,10 +121,6 @@ export class FireworkManager {
     const vy = dy / fuse + 0.5 * gravity * fuse;
     const vx = (req.spreadX ?? 0) / fuse;
     const vz = (req.spreadZ ?? 0) / fuse;
-
-    const startPos = barge.position.clone();
-    startPos.x += (Math.random() - 0.5) * 2.2;
-    startPos.z += (Math.random() - 0.5) * 1.0;
 
     this.rockets.push({
       pos: startPos,

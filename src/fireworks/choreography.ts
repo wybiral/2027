@@ -17,13 +17,13 @@ export const SHOW_ACTS: ShowAct[] = [
   {
     id: 0,
     title: 'Act I — Midnight Awakening',
-    subtitle: 'Golden comet sweeps & twin chrysanthemums across the bay',
+    subtitle: 'Golden comet sweeps, opening lake starmine & twin chrysanthemums',
     startTime: 0,
   },
   {
     id: 1,
     title: 'Act II — Alpine Symphony',
-    subtitle: 'Synchronized 5-barge fans, jewel peonies & mirrored Saturn rings',
+    subtitle: 'Rainbow fan starmine, synchronized 5-barge volleys & Saturn rings',
     startTime: 42,
   },
   {
@@ -35,7 +35,7 @@ export const SHOW_ACTS: ShowAct[] = [
   {
     id: 3,
     title: 'Act IV — Grand Finale 2027',
-    subtitle: 'Full-bay crescendo & Happy New Year 2027 sky formation',
+    subtitle: 'Wide starmine lake curtain & Happy New Year 2027 sky formation',
     startTime: 142,
   },
 ];
@@ -76,6 +76,11 @@ function buildChoreographyCues(): ShowCue[] {
   add(5.6, { bargeIndex: 1, kind: 'peony', palette: 'sapphire', targetHeight: 48, spreadX: -6, scale: 1.0 });
   add(5.6, { bargeIndex: 3, kind: 'peony', palette: 'sapphire', targetHeight: 48, spreadX: 6, scale: 1.0 });
 
+  // Early teaser: crisp 3-barge golden & sapphire lake starmine
+  add(7.4, { bargeIndex: 1, kind: 'mine', palette: 'champagne', targetHeight: 26, spreadX: -7, scale: 0.92 });
+  add(7.65, { bargeIndex: 2, kind: 'mine', palette: 'sapphire', targetHeight: 28, spreadX: 0, scale: 1.0, mineCrackle: true });
+  add(7.9, { bargeIndex: 3, kind: 'mine', palette: 'champagne', targetHeight: 26, spreadX: 7, scale: 0.92 });
+
   // Return comet sweep right -> left in silver
   for (let i = 0; i < 5; i++) {
     add(9.2 + i * 0.3, {
@@ -107,12 +112,26 @@ function buildChoreographyCues(): ShowCue[] {
   add(30.2, { bargeIndex: 1, kind: 'crackle', palette: 'silver', targetHeight: 50, spreadX: -6, scale: 1.0 });
   add(31.0, { bargeIndex: 3, kind: 'crackle', palette: 'silver', targetHeight: 50, spreadX: 6, scale: 1.0 });
 
-  // Act I crescendo volley
+  // Act I crescendo: Opening Lake Starmine (sweeping 5-barge golden/sapphire mines + overhead volley)
+  for (let i = 0; i < 5; i++) {
+    add(33.2 + i * 0.24, {
+      bargeIndex: i,
+      kind: 'mine',
+      palette: i % 2 === 0 ? 'champagne' : 'sapphire',
+      targetHeight: 28,
+      spreadX: (i - 2) * 8,
+      scale: 0.95,
+      mineCrackle: i === 2,
+    });
+  }
   add(35.0, { bargeIndex: 0, kind: 'peony', palette: 'emerald', targetHeight: 44, spreadX: -10, scale: 0.95 });
   add(35.3, { bargeIndex: 1, kind: 'peony', palette: 'sapphire', targetHeight: 50, spreadX: -4, scale: 1.0 });
   add(35.6, { bargeIndex: 2, kind: 'chrysanthemum', palette: 'champagne', targetHeight: 60, scale: 1.22 });
   add(35.9, { bargeIndex: 3, kind: 'peony', palette: 'sapphire', targetHeight: 50, spreadX: 4, scale: 1.0 });
   add(36.2, { bargeIndex: 4, kind: 'peony', palette: 'emerald', targetHeight: 44, spreadX: 10, scale: 0.95 });
+  // Simultaneous low golden mine bed lighting up the water beneath the Act I peak
+  add(36.4, { bargeIndex: 1, kind: 'mine', palette: 'goldWillow', targetHeight: 26, spreadX: -6, scale: 1.05, mineCrackle: true });
+  add(36.4, { bargeIndex: 3, kind: 'mine', palette: 'goldWillow', targetHeight: 26, spreadX: 6, scale: 1.05, mineCrackle: true });
 
   // =========================================================================
   // ACT II — ALPINE SYMPHONY (42s – 94s)
@@ -174,12 +193,31 @@ function buildChoreographyCues(): ShowCue[] {
   add(61.5, { bargeIndex: 4, kind: 'chrysanthemum', palette: 'aurora', targetHeight: 52, spreadX: 8, scale: 1.1 });
   add(63.2, { bargeIndex: 2, kind: 'crackle', palette: 'silver', targetHeight: 60, scale: 1.18 });
 
-  // Synchronized center-out symmetrical bloom
+  // Act II Centerpiece: Rainbow Fan Starmine (center-out cascading lake mines + rapid layered blooms)
+  add(66.4, { bargeIndex: 2, kind: 'mine', palette: 'ruby', targetHeight: 28, spreadX: 0, scale: 1.05 });
+  add(66.85, { bargeIndex: 1, kind: 'mine', palette: 'sunset', targetHeight: 28, spreadX: -8, scale: 1.0 });
+  add(66.85, { bargeIndex: 3, kind: 'mine', palette: 'sunset', targetHeight: 28, spreadX: 8, scale: 1.0 });
+  add(67.3, { bargeIndex: 0, kind: 'mine', palette: 'emerald', targetHeight: 28, spreadX: -14, scale: 1.05, mineCrackle: true });
+  add(67.3, { bargeIndex: 4, kind: 'mine', palette: 'sapphire', targetHeight: 28, spreadX: 14, scale: 1.05, mineCrackle: true });
+
+  // Synchronized center-out symmetrical bloom soaring above the rainbow starmine
   add(68.0, { bargeIndex: 2, kind: 'peony', palette: 'ruby', targetHeight: 58, scale: 1.15 });
   add(68.9, { bargeIndex: 1, kind: 'peony', palette: 'sunset', targetHeight: 52, spreadX: -5, scale: 1.05 });
   add(68.9, { bargeIndex: 3, kind: 'peony', palette: 'sunset', targetHeight: 52, spreadX: 5, scale: 1.05 });
   add(69.8, { bargeIndex: 0, kind: 'palm', palette: 'champagne', targetHeight: 46, spreadX: -12, scale: 1.05 });
   add(69.8, { bargeIndex: 4, kind: 'palm', palette: 'champagne', targetHeight: 46, spreadX: 12, scale: 1.05 });
+  // Second crackling starmine punctuation wave across all 5 barges
+  for (let i = 0; i < 5; i++) {
+    add(70.5 + i * 0.14, {
+      bargeIndex: i,
+      kind: 'mine',
+      palette: jewelSeq[i],
+      targetHeight: 28,
+      spreadX: (i - 2) * 10,
+      scale: 0.95,
+      mineCrackle: i % 2 === 0,
+    });
+  }
 
   // Double-decker bursts (low peony + high chrysanthemum simultaneously)
   add(75.5, { bargeIndex: 1, kind: 'peony', palette: 'aurora', targetHeight: 42, spreadX: -6, scale: 0.95 });
@@ -244,7 +282,7 @@ function buildChoreographyCues(): ShowCue[] {
   // =========================================================================
   // ACT IV — GRAND FINALE: HAPPY NEW YEAR 2027 (142s – 192s)
   // =========================================================================
-  // Rapid fanfare comet barrages
+  // Rapid fanfare comet barrages + opening Finale wide starmine
   for (let wave = 0; wave < 2; wave++) {
     for (let i = 0; i < 5; i++) {
       add(142.4 + wave * 2.2 + i * 0.18, {
@@ -256,6 +294,17 @@ function buildChoreographyCues(): ShowCue[] {
         scale: 1.12,
       });
     }
+  }
+  for (let i = 0; i < 5; i++) {
+    add(145.6 + Math.abs(i - 2) * 0.18, {
+      bargeIndex: i,
+      kind: 'mine',
+      palette: i === 2 ? 'champagne' : i % 2 === 1 ? 'ruby' : 'sapphire',
+      targetHeight: 30,
+      spreadX: (i - 2) * 11,
+      scale: 1.05,
+      mineCrackle: i === 2,
+    });
   }
 
   // Escalating multi-barge color salvos
@@ -301,7 +350,19 @@ function buildChoreographyCues(): ShowCue[] {
     });
   }
 
-  // Salvo 4 — Golden Sky Curtain + "2027" Aerial Formation!
+  // Salvo 4 — Wide Starmine Lake Curtain + "2027" Aerial Formation!
+  // Sweeping gold & silver-crackle starmine back-and-forth right across the bay surface
+  for (let i = 0; i < 5; i++) {
+    add(162.8 + i * 0.2, {
+      bargeIndex: i,
+      kind: 'mine',
+      palette: i % 2 === 0 ? 'goldWillow' : 'champagne',
+      targetHeight: 30,
+      spreadX: (i - 2) * 11,
+      scale: 1.08,
+      mineCrackle: true,
+    });
+  }
   add(164.6, { bargeIndex: 0, kind: 'willow', palette: 'goldWillow', targetHeight: 52, spreadX: -16, scale: 1.22 });
   add(164.6, { bargeIndex: 4, kind: 'willow', palette: 'goldWillow', targetHeight: 52, spreadX: 16, scale: 1.22 });
   add(165.4, {
@@ -312,7 +373,7 @@ function buildChoreographyCues(): ShowCue[] {
     scale: 1.2,
   });
 
-  // Framing comets beneath "2027"
+  // Framing comets & synchronized gold starmine wall beneath "2027"
   for (let i = 0; i < 5; i++) {
     add(166.8, {
       bargeIndex: i,
@@ -321,6 +382,17 @@ function buildChoreographyCues(): ShowCue[] {
       targetHeight: 34,
       spreadX: (i - 2) * 14,
       scale: 1.1,
+    });
+  }
+  for (let i = 0; i < 5; i++) {
+    add(167.4 + (4 - i) * 0.16, {
+      bargeIndex: 4 - i,
+      kind: 'mine',
+      palette: i % 2 === 0 ? 'sapphire' : 'champagne',
+      targetHeight: 30,
+      spreadX: (2 - i) * 12,
+      scale: 1.05,
+      mineCrackle: i === 2,
     });
   }
 
@@ -333,6 +405,19 @@ function buildChoreographyCues(): ShowCue[] {
       targetHeight: 54 + (2 - Math.abs(i - 2)) * 7,
       spreadX: (i - 2) * 9,
       scale: 1.22,
+    });
+  }
+
+  // Simultaneous 5-barge Grand Finale Wide Starmine lighting the entire lake like molten gold!
+  for (let i = 0; i < 5; i++) {
+    add(174.2, {
+      bargeIndex: i,
+      kind: 'mine',
+      palette: i === 2 ? 'silver' : 'goldWillow',
+      targetHeight: 32,
+      spreadX: (i - 2) * 13,
+      scale: 1.18,
+      mineCrackle: true,
     });
   }
 

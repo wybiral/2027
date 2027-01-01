@@ -249,6 +249,120 @@ export class SoundEngine {
   }
 
   /**
+   * Iconic Starmine barge eruption: punchy low mortar blast + rushing upward plume roar
+   * + sparkling star hiss + optional crackling tips right off the lake surface.
+   */
+  public playMineEruption(
+    worldPos: THREE.Vector3,
+    power = 1.0,
+    hasCrackle = false
+  ): void {
+    if (
+      !this.enabled ||
+      !this.ctx ||
+      !this.compressor ||
+      !this.reverbSend ||
+      !this.whiteNoiseBuffer ||
+      !this.brownNoiseBuffer ||
+      !this.crackleBuffer ||
+      !this.softClipCurve
+    ) {
+      return;
+    }
+    if (this.ctx.state !== 'running') return;
+
+    const ctx = this.ctx;
+    const dist = worldPos.distanceTo(this.listenerPos);
+    const delay = Math.min(0.65, (dist / 343) * 0.62);
+    const t0 = ctx.currentTime + delay;
+
+    const panner = this.createPanner(worldPos);
+    const airLp = ctx.createBiquadFilter();
+    airLp.type = 'lowpass';
+    airLp.frequency.setValueAtTime(this.airCutoffForDistance(dist), t0);
+
+    panner.connect(airLp);
+    airLp.connect(this.compressor);
+
+    const revGain = ctx.createGain();
+    revGain.gain.value = 0.56;
+    airLp.connect(revGain);
+    revGain.connect(this.reverbSend);
+
+    // 1. Punchy low mortar-bed eruption blast
+    const blast = ctx.createBufferSource();
+    blast.buffer = this.brownNoiseBuffer;
+
+    const blastLp = ctx.createBiquadFilter();
+    blastLp.type = 'lowpass';
+    blastLp.frequency.setValueAtTime(620 + Math.random() * 140, t0);
+    blastLp.frequency.exponentialRampToValueAtTime(95, t0 + 0.42);
+    blastLp.Q.value = 1.2;
+
+    const blastShaper = ctx.createWaveShaper();
+    blastShaper.curve = this.softClipCurve;
+
+    const blastGain = ctx.createGain();
+    blastGain.gain.setValueAtTime(0.0001, t0);
+    blastGain.gain.linearRampToValueAtTime(0.72 * power, t0 + 0.005);
+    blastGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.48);
+
+    blast.connect(blastLp);
+    blastLp.connect(blastShaper);
+    blastShaper.connect(blastGain);
+    blastGain.connect(panner);
+    blast.start(t0, Math.random() * 1.4, 0.52);
+
+    // 2. Towering upward star-plume "WHOOOOSH-SHHHH" rush
+    const rush = ctx.createBufferSource();
+    rush.buffer = this.whiteNoiseBuffer;
+
+    const rushBp = ctx.createBiquadFilter();
+    rushBp.type = 'bandpass';
+    rushBp.frequency.setValueAtTime(650, t0);
+    rushBp.frequency.exponentialRampToValueAtTime(2600, t0 + 0.14);
+    rushBp.frequency.exponentialRampToValueAtTime(1150, t0 + 0.95);
+    rushBp.Q.value = 0.72;
+
+    const rushGain = ctx.createGain();
+    rushGain.gain.setValueAtTime(0.0001, t0);
+    rushGain.gain.linearRampToValueAtTime(0.32 * power, t0 + 0.03);
+    rushGain.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.05);
+
+    rush.connect(rushBp);
+    rushBp.connect(rushGain);
+    rushGain.connect(panner);
+    rush.start(t0, Math.random() * 1.0, 1.1);
+
+    // 3. Optional crisp titanium crackle chorus crowning the starmine plume
+    if (hasCrackle) {
+      const snaps = 16 + Math.floor(Math.random() * 8);
+      for (let i = 0; i < snaps; i++) {
+        const pt = t0 + 0.48 + Math.random() * 0.65;
+        const snap = ctx.createBufferSource();
+        snap.buffer = this.crackleBuffer;
+        snap.playbackRate.value = 0.8 + Math.random() * 0.85;
+
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(2400 + Math.random() * 3800, pt);
+        bp.Q.value = 1.8;
+
+        const sGain = ctx.createGain();
+        const dur = 0.015 + Math.random() * 0.025;
+        sGain.gain.setValueAtTime(0.0001, pt);
+        sGain.gain.linearRampToValueAtTime((0.12 + Math.random() * 0.16) * power, pt + 0.002);
+        sGain.gain.exponentialRampToValueAtTime(0.0001, pt + dur);
+
+        snap.connect(bp);
+        bp.connect(sGain);
+        sGain.connect(panner);
+        snap.start(pt, Math.random() * 0.02, dur + 0.01);
+      }
+    }
+  }
+
+  /**
    * Physically modeled aerial shell detonation:
    *  - Supersonic broadband crack transient (soft-clipped)
    *  - Deep filtered brown-noise concussion wave
